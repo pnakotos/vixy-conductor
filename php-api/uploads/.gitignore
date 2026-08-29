@@ -1,0 +1,4 @@
+# Los archivos subidos por conductores (fotos, documentos) no se versionan.
+*
+!.gitignore
+!.htaccess

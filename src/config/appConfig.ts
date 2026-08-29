@@ -12,7 +12,7 @@ const STORAGE_KEY = 'vixy_app_config';
 const DEFAULT_CONFIG: AppConfig = {
   appName: 'Vixy Driver',
   appSubtitle: 'Servicios y movilidad en Venezuela',
-  logoUrl: '/images/vixy-brand.svg',
+  logoUrl: '/images/vixy_brand.png',
   debugMode: false,
   interconnectionKey: '',
   adminBaseUrl: 'https://www.vhixy.site',

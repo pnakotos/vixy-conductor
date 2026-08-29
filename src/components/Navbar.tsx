@@ -14,7 +14,8 @@ import {
   LogOut,
   Palette,
   Globe,
-  GraduationCap
+  GraduationCap,
+  Bug
 } from 'lucide-react';
 import { AppTheme } from '../data/themes';
 import type { AppConfig } from '../config/appConfig';
@@ -30,6 +31,7 @@ interface NavbarProps {
   onOpenThemeModal?: () => void;
   onOpenAdminModal?: () => void;
   onOpenUniversityModal?: () => void;
+  onOpenDebugConsole?: () => void;
   currentTheme?: AppTheme;
   appConfig?: AppConfig;
 }
@@ -45,6 +47,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenThemeModal,
   onOpenAdminModal,
   onOpenUniversityModal,
+  onOpenDebugConsole,
   currentTheme,
   appConfig,
 }) => {
@@ -52,8 +55,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const gradientClass = currentTheme?.gradientClass || 'from-purple-700 via-purple-600 to-fuchsia-500';
 
   return (
-    <header className="sticky top-0 z-40 bg-zinc-950/95 backdrop-blur-md border-b border-purple-900/50 px-2 sm:px-6 py-2 shadow-2xl">
-      <div className="max-w-7xl mx-auto space-y-2">
+    <header className="sticky top-0 z-40 bg-zinc-950/95 backdrop-blur-md border-b border-purple-900/50 px-3 sm:px-6 py-3 shadow-2xl">
+      <div className="max-w-7xl mx-auto space-y-3">
         
         {/* ROW 1: BRAND LOGO + QUICK ACTION CONTROLS */}
         <div className="flex items-center justify-between gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar">
@@ -105,7 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button 
               onClick={() => onTabChange('wallet')}
               title="Ver Cartera / Recargar Saldo"
-              className={`flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
                 isDetenido 
                   ? 'bg-red-950/90 text-red-200 border-red-700 animate-pulse'
                   : balance < 2 
@@ -143,6 +146,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </button>
 
+            {/* Debug Console Icon Button */}
+            {onOpenDebugConsole && (
+              <button
+                onClick={onOpenDebugConsole}
+                title="Consola de Depuración / Probar Conexión"
+                className="p-1.5 rounded-xl bg-zinc-900 text-cyan-300 hover:text-white border border-cyan-900/70 hover:bg-cyan-950 transition-all shrink-0"
+              >
+                <Bug className="w-3.5 h-3.5" />
+              </button>
+            )}
+
             {/* Logout Icon Button */}
             <button
               onClick={onLogout}
@@ -157,7 +171,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* ROW 2: TOP NAVIGATION BUTTONS BAR (SCROLLABLE HORIZONTALLY ON MOBILE) */}
-        <nav className="flex items-center overflow-x-auto no-scrollbar gap-1.5 pt-1.5 border-t border-zinc-800/80">
+        <nav className="flex items-center overflow-x-auto no-scrollbar gap-2 pt-2 border-t border-zinc-800/80">
           <button
             onClick={() => onTabChange('map')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95 touch-manipulation ${

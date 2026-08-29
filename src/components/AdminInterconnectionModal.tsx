@@ -46,7 +46,7 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
   const [apiKey, setApiKey] = useState(appConfig?.interconnectionKey || (import.meta as any).env?.VITE_INTERCONNECTION_KEY || '');
   const [appName, setAppName] = useState(appConfig?.appName || 'Vixy Driver');
   const [appSubtitle, setAppSubtitle] = useState(appConfig?.appSubtitle || 'Servicios y movilidad en Venezuela');
-  const [logoUrl, setLogoUrl] = useState(appConfig?.logoUrl || '/images/vixy-brand.svg');
+  const [logoUrl, setLogoUrl] = useState(appConfig?.logoUrl || '/images/vixy_brand.png');
   const [debugMode, setDebugMode] = useState(appConfig?.debugMode ?? false);
   const [showKey, setShowKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
@@ -59,7 +59,7 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
       setApiKey(appConfig?.interconnectionKey || (import.meta as any).env?.VITE_INTERCONNECTION_KEY || '');
       setAppName(appConfig?.appName || 'Vixy Driver');
       setAppSubtitle(appConfig?.appSubtitle || 'Servicios y movilidad en Venezuela');
-      setLogoUrl(appConfig?.logoUrl || '/images/vixy-brand.svg');
+      setLogoUrl(appConfig?.logoUrl || '/images/vixy_brand.png');
       setDebugMode(appConfig?.debugMode ?? false);
       handlePing();
       setLogs(getSyncLogs());

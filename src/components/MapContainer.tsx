@@ -160,7 +160,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] min-h-[480px] bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
+    <div className="relative w-full h-[44dvh] min-h-[300px] max-h-[480px] lg:h-[calc(100vh-180px)] lg:min-h-[480px] lg:max-h-none bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
       
       {/* The Leaflet Map Canvas */}
       <div ref={mapRef} className="w-full h-full z-0 dark-tiles" />

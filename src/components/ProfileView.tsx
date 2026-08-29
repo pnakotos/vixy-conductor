@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DriverDocument, DriverProfile, ServiceType, VehicleInfo } from '../types';
+import { uploadDriverDocument, uploadDriverPhoto } from '../services/tripSyncService';
 import { 
   User, 
   ShieldCheck, 
@@ -34,14 +35,53 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenPresentationCard,
 }) => {
   const [selectedDocForUpload, setSelectedDocForUpload] = useState<DriverDocument | null>(null);
-  const [uploadFile, setUploadFile] = useState<string | null>(null);
+  const [docFileBase64, setDocFileBase64] = useState<string | null>(null);
+  const [docFileName, setDocFileName] = useState<string | null>(null);
   const [docNumberInput, setDocNumberInput] = useState('');
   const [degreeInput, setDegreeInput] = useState('3ra Grado');
   const [editPlateNumber, setEditPlateNumber] = useState(profile.plateNumber);
   const [isEditingPlate, setIsEditingPlate] = useState(false);
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+
+  const readFileAsBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingPhoto(true);
+    try {
+      const base64 = await readFileAsBase64(file);
+      const url = await uploadDriverPhoto(profile.cedula, base64);
+      if (url) {
+        onUpdateProfile({ ...profile, profilePhotoUrl: url });
+      } else {
+        alert('No se pudo subir la foto de perfil al servidor. Intenta de nuevo.');
+      }
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
+
+  const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDocFileName(file.name);
+    setDocFileBase64(await readFileAsBase64(file));
+  };
 
   // Toggle offering service line
   const handleToggleService = (service: ServiceType) => {
+    if (!profile.registeredServices.includes(service)) {
+      return;
+    }
     let updatedServices: ServiceType[];
     if (profile.servicesOffered.includes(service)) {
       if (profile.servicesOffered.length === 1) {
@@ -59,19 +99,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     });
   };
 
-  // Submit document upload
-  const handleConfirmDocUpload = (e: React.FormEvent) => {
+  // Submit document upload: sends the real file to the backend and leaves it
+  // pending until the administrative panel reviews and approves it.
+  const handleConfirmDocUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDocForUpload) return;
+    if (!docFileBase64) {
+      alert('Debes adjuntar una foto o archivo del documento.');
+      return;
+    }
+
+    setIsUploadingDoc(true);
+    const docToUpload: DriverDocument = {
+      ...selectedDocForUpload,
+      documentNumber: docNumberInput || selectedDocForUpload.documentNumber,
+      degree: selectedDocForUpload.id === 'doc-licencia' ? degreeInput : selectedDocForUpload.degree,
+    };
+    const success = await uploadDriverDocument(profile.cedula, docToUpload, docFileBase64);
+    setIsUploadingDoc(false);
+
+    if (!success) {
+      alert('No se pudo subir el documento al servidor. Verifica tu conexión e intenta de nuevo.');
+      return;
+    }
 
     const updatedDocs = profile.documents.map((doc) => {
       if (doc.id === selectedDocForUpload.id) {
         return {
           ...doc,
-          status: 'approved' as const, // Instant simulated approval
-          documentNumber: docNumberInput || doc.documentNumber,
-          degree: selectedDocForUpload.id === 'doc-licencia' ? degreeInput : doc.degree,
-          notes: 'Documento verificado y actualizado.',
+          status: 'pending' as const,
+          documentNumber: docToUpload.documentNumber,
+          degree: docToUpload.degree,
+          notes: 'Pendiente de verificación por el panel administrativo.',
         };
       }
       return doc;
@@ -83,18 +142,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     });
 
     setSelectedDocForUpload(null);
-    setUploadFile(null);
+    setDocFileBase64(null);
+    setDocFileName(null);
     setDocNumberInput('');
   };
 
   const handleSavePlate = () => {
-    if (!editPlateNumber || editPlateNumber.trim().length < 4) {
+    const cleanPlate = editPlateNumber.trim().toUpperCase();
+    if (!cleanPlate || cleanPlate.length < 4) {
       alert('Por favor ingresa un número de placa válido.');
+      return;
+    }
+    if (cleanPlate.replace(/[^A-Z0-9]/g, '') === profile.cedula.replace(/[^A-Z0-9]/g, '')) {
+      alert('La placa del vehículo no puede ser igual a tu cédula de identidad.');
       return;
     }
     onUpdateProfile({
       ...profile,
-      plateNumber: editPlateNumber.trim().toUpperCase(),
+      plateNumber: cleanPlate,
     });
     setIsEditingPlate(false);
   };
@@ -115,15 +180,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="w-28 h-28 rounded-2xl object-cover ring-4 ring-purple-500 shadow-xl"
             />
             <button
-              onClick={() => {
-                const newUrl = prompt('Ingresa la URL de la nueva foto de perfil:', profile.profilePhotoUrl);
-                if (newUrl) onUpdateProfile({ ...profile, profilePhotoUrl: newUrl });
-              }}
-              className="absolute -bottom-2 -right-2 bg-purple-600 hover:bg-purple-500 text-white p-2 rounded-xl shadow-lg border border-purple-300 transition-all"
+              onClick={() => document.getElementById('vixy-photo-input')?.click()}
+              disabled={isUploadingPhoto}
+              className="absolute -bottom-2 -right-2 bg-purple-600 hover:bg-purple-500 text-white p-2 rounded-xl shadow-lg border border-purple-300 transition-all disabled:opacity-60"
               title="Cambiar Foto de Perfil"
             >
               <Camera className="w-4 h-4" />
             </button>
+            <input
+              id="vixy-photo-input"
+              type="file"
+              accept="image/jpeg,image/png"
+              className="hidden"
+              onChange={handlePhotoFileChange}
+            />
           </div>
 
           {/* Profile Basic Info */}
@@ -192,16 +262,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-3 shadow-xl">
         <div>
           <h3 className="text-base font-extrabold text-white">Renglones de Servicio Activos</h3>
-          <p className="text-xs text-zinc-400">Selecciona las categorías de viajes que deseas ofrecer en Vixy Driver</p>
+          <p className="text-xs text-zinc-400">Activa los servicios registrados con tus vehículos. Para añadir otro, actualiza tu registro en el panel web.</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           
           {/* Moto */}
-          <div className={`p-4 rounded-xl border-2 transition-all flex items-center justify-between cursor-pointer ${
+          <button type="button" disabled={!profile.registeredServices.includes('moto')} className={`p-4 rounded-xl border-2 transition-all flex items-center justify-between text-left ${
             profile.servicesOffered.includes('moto')
               ? 'bg-purple-950/60 border-purple-600 text-white'
-              : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700'
+              : profile.registeredServices.includes('moto') ? 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-600' : 'bg-zinc-950/50 border-zinc-900 text-zinc-600 cursor-not-allowed opacity-60'
           }`} onClick={() => handleToggleService('moto')}>
             <div className="flex items-center gap-3">
               <Bike className="w-6 h-6 text-purple-400" />
@@ -214,15 +284,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="checkbox"
               checked={profile.servicesOffered.includes('moto')}
               onChange={() => {}}
+              disabled={!profile.registeredServices.includes('moto')}
               className="w-4 h-4 accent-purple-600 rounded"
             />
-          </div>
+          </button>
 
           {/* Taxi */}
-          <div className={`p-4 rounded-xl border-2 transition-all flex items-center justify-between cursor-pointer ${
+          <button type="button" disabled={!profile.registeredServices.includes('taxi')} className={`p-4 rounded-xl border-2 transition-all flex items-center justify-between text-left ${
             profile.servicesOffered.includes('taxi')
               ? 'bg-purple-950/60 border-purple-600 text-white'
-              : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700'
+              : profile.registeredServices.includes('taxi') ? 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-600' : 'bg-zinc-950/50 border-zinc-900 text-zinc-600 cursor-not-allowed opacity-60'
           }`} onClick={() => handleToggleService('taxi')}>
             <div className="flex items-center gap-3">
               <Car className="w-6 h-6 text-purple-400" />
@@ -235,15 +306,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="checkbox"
               checked={profile.servicesOffered.includes('taxi')}
               onChange={() => {}}
+              disabled={!profile.registeredServices.includes('taxi')}
               className="w-4 h-4 accent-purple-600 rounded"
             />
-          </div>
+          </button>
 
           {/* Delivery */}
-          <div className={`p-4 rounded-xl border-2 transition-all flex items-center justify-between cursor-pointer ${
+          <button type="button" disabled={!profile.registeredServices.includes('delivery')} className={`p-4 rounded-xl border-2 transition-all flex items-center justify-between text-left ${
             profile.servicesOffered.includes('delivery')
               ? 'bg-purple-950/60 border-purple-600 text-white'
-              : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700'
+              : profile.registeredServices.includes('delivery') ? 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:border-zinc-600' : 'bg-zinc-950/50 border-zinc-900 text-zinc-600 cursor-not-allowed opacity-60'
           }`} onClick={() => handleToggleService('delivery')}>
             <div className="flex items-center gap-3">
               <Package className="w-6 h-6 text-purple-400" />
@@ -256,9 +328,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="checkbox"
               checked={profile.servicesOffered.includes('delivery')}
               onChange={() => {}}
+              disabled={!profile.registeredServices.includes('delivery')}
               className="w-4 h-4 accent-purple-600 rounded"
             />
-          </div>
+          </button>
 
         </div>
       </div>
@@ -382,10 +455,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
               <div className="space-y-1">
                 <label className="font-semibold text-zinc-300">Foto o Archivo del Documento:</label>
-                <div className="border-2 border-dashed border-zinc-700 hover:border-purple-500 bg-zinc-950 p-4 rounded-xl text-center cursor-pointer">
+                <label htmlFor="vixy-doc-input" className="block border-2 border-dashed border-zinc-700 hover:border-purple-500 bg-zinc-950 p-4 rounded-xl text-center cursor-pointer">
                   <Upload className="w-6 h-6 text-purple-400 mx-auto mb-1" />
-                  <span className="text-zinc-400">Cargar foto frontal clara e inteligible</span>
-                </div>
+                  <span className="text-zinc-400">{docFileName || 'Cargar foto frontal clara e inteligible (JPG/PNG/PDF, máx. 5MB)'}</span>
+                </label>
+                <input
+                  id="vixy-doc-input"
+                  type="file"
+                  accept="image/jpeg,image/png,application/pdf"
+                  className="hidden"
+                  onChange={handleDocFileChange}
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -398,9 +478,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="bg-purple-600 hover:bg-purple-500 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-lg"
+                  disabled={isUploadingDoc}
+                  className="bg-purple-600 hover:bg-purple-500 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-lg disabled:opacity-60"
                 >
-                  Guardar Documento
+                  {isUploadingDoc ? 'Subiendo...' : 'Guardar Documento'}
                 </button>
               </div>
 

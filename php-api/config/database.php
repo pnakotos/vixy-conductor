@@ -27,7 +27,12 @@ function vixy_db(): PDO
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
     } catch (PDOException $e) {
-        vixy_json_response(['ok' => false, 'error' => 'db_connection_failed', 'message' => 'No se pudo conectar a la base de datos'], 500);
+        error_log('vixy_db connection failed: ' . $e->getMessage());
+        $payload = ['ok' => false, 'error' => 'db_connection_failed', 'message' => 'No se pudo conectar a la base de datos'];
+        if (getenv('VIXY_DEBUG') === '1') {
+            $payload['debug'] = $e->getMessage();
+        }
+        vixy_json_response($payload, 500);
     }
 
     return $pdo;

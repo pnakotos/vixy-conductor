@@ -26,12 +26,15 @@ compatible con `buildSecureHeaders()` de [src/utils/security.ts](../src/utils/se
 | GET    | `/api/system/config.php`          | Sí   | Driver + Passenger  | Config compartida (tasa BCV, versión)         |
 | POST   | `/api/drivers/sync.php`           | Sí   | Driver              | Sube/actualiza perfil y estado en línea       |
 | POST   | `/api/drivers/verify.php`         | Sí   | Driver              | Verifica homologación de licencia/INTT        |
+| POST   | `/api/passengers/sync.php`        | Sí   | Passenger           | Sube/actualiza perfil y verificación          |
 | POST   | `/api/payments/verify.php`        | Sí   | Driver              | Reporta comprobante de recarga para auditoría |
+| POST   | `/api/payments/passenger-verify.php` | Sí | Passenger           | Reporta recarga del pasajero                  |
 | POST   | `/api/trips/create.php`           | Sí   | Passenger           | Publica una solicitud de viaje                |
 | GET    | `/api/trips/pending.php`          | Sí   | Driver              | Lista viajes ofertados sin conductor (polling) |
 | POST   | `/api/trips/accept.php`           | Sí   | Driver              | Toma un viaje (bloqueo anti doble-asignación) |
 | GET/POST | `/api/trips/status.php`         | Sí   | Driver + Passenger  | Consulta/actualiza estado del viaje en curso  |
 | POST   | `/api/trips/ledger.php`           | Sí   | Driver              | Registra comisión 10% al completar viaje      |
+| GET    | `/api/trips/history.php`          | Sí   | Passenger           | Consulta historial del pasajero               |
 | GET/POST | `/api/commands/queue.php`       | Sí   | Driver + Passenger  | Cola de comandos entre apps (persistente)      |
 
 ## Cómo se conectan simultáneamente Driver y Passenger

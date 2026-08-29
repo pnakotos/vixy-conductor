@@ -27,16 +27,18 @@ VITE_INTERCONNECTION_KEY=""
 VITE_DEBUG_MODE="false"
 VITE_APP_NAME="Vixy Driver"
 VITE_APP_SUBTITLE="Servicios y movilidad en Venezuela"
-VITE_APP_LOGO_URL="/images/vixy-brand.svg"
+VITE_APP_LOGO_URL="/images/vixy_brand.png"
 ```
 
 ## Permisos Android detectados en el codigo actual
 
 - `android.permission.INTERNET`
+- `android.permission.ACCESS_NETWORK_STATE`
+- `android.permission.ACCESS_FINE_LOCATION` (GPS preciso, requerido para recibir/aceptar viajes)
+- `android.permission.ACCESS_COARSE_LOCATION`
 
-No aparecen declarados en Android hoy:
+No aparecen declarados en Android hoy (no se necesitan mientras el flujo no los use):
 
-- ubicacion precisa
 - ubicacion en segundo plano
 - camara
 - microfono
@@ -45,6 +47,13 @@ No aparecen declarados en Android hoy:
 - telefono
 - almacenamiento multimedia
 - notificaciones push
+
+> Como se agrego permiso de ubicacion, la ficha de Play Console **Data safety**
+> debe declarar recoleccion de "Ubicacion aproximada/precisa", uso: 
+> funcionalidad de la app (asignacion de viajes), no compartida con terceros
+> fuera de la plataforma Vixy, y el flujo debe mostrar el dialogo nativo de
+> permiso de Android antes de solicitar viajes (ya lo hace el sistema
+> operativo al llamar a `Geolocation.requestPermissions()`).
 
 ## Declaraciones Play Console sugeridas segun el codigo actual
 
@@ -68,6 +77,7 @@ Segun el codigo actual, la app maneja o persiste estos datos de conductor:
 - placa del vehiculo
 - ciudad
 - estado del conductor
+- ubicacion GPS en tiempo real (`ACCESS_FINE_LOCATION`, transmitida al backend PHP/MySQL en vhixy.site mientras esta en linea)
 - historial de transacciones
 - historial de viajes
 
@@ -84,11 +94,11 @@ Declaracion conservadora recomendada en Play Console:
 - Personal info: `Name`, `Email address`, `Phone number`
 - Financial info: `Financial info` o `Purchase history` solo si las recargas y transacciones son reales en produccion
 - App info and performance: `No`, salvo que agregues analytics o crash reporting
-- Location: `No` para permisos/dispositivo hoy, pero revisa esto antes de publicar si luego conectas GPS real del conductor o rutas reales persistidas
+- Location: `Yes` — `Approximate location` y `Precise location`, proposito `App functionality` (asignacion de viajes), no vendida a terceros
 
 ### Data sharing
 
-- Si Firebase y el backend administrativo reciben datos reales de conductor o viaje, marca que esos datos se comparten con proveedores/servicios externos segun tu arquitectura real.
+- Si el backend administrativo recibe datos reales de conductor o viaje, marca que esos datos se comparten con proveedores/servicios externos segun tu arquitectura real.
 - Si aun es un demo o simulador sin operacion real, no declares capacidades que el backend no usa todavia.
 
 ### Content rating
@@ -112,7 +122,7 @@ Declaracion conservadora recomendada en Play Console:
 - Instalar el APK release en un dispositivo fisico.
 - Verificar apertura sin pantalla en blanco.
 - Verificar login/registro del conductor.
-- Verificar sincronizacion con Firebase.
+- Verificar sincronizacion con el backend MySQL (vhixy.site).
 - Verificar conectividad con backend administrativo real.
 - Verificar cartera y recargas sin datos falsos visibles para usuario final.
 - Verificar que no aparezcan banners o datos de debug.
