@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Geolocation } from '@capacitor/geolocation';
 import { 
   DriverProfile, 
   TabType, 
@@ -9,7 +10,6 @@ import {
 import { 
   INITIAL_DRIVER_PROFILE, 
   INITIAL_WALLET_TRANSACTIONS, 
-  SAMPLE_TRIP_OFFERS, 
   COMMISSION_PERCENTAGE, 
   MIN_BALANCE_THRESHOLD 
 } from './data/mockData';
@@ -28,17 +28,33 @@ import { FaqView } from './components/FaqView';
 import { LoginModal } from './components/LoginModal';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
 import { AdminInterconnectionModal } from './components/AdminInterconnectionModal';
+import { DebugConsoleModal } from './components/DebugConsoleModal';
 import { UniversityTariffModal } from './components/UniversityTariffModal';
-import { syncDriverProfileToAdmin, syncTripLedgerToAdmin } from './services/adminIntegrationService';
-import { testFirebaseConnection } from './lib/firebase';
-import { syncDriverProfileToFirebase, syncTripToFirebase, syncTransactionToFirebase } from './services/firebaseSyncService';
+import {
+  acceptTripInAdmin,
+  syncDriverProfileToAdmin,
+  syncTripLedgerToAdmin,
+  updateTripStatusInAdmin,
+} from './services/adminIntegrationService';
+import {
+  acceptRideOnServer,
+  fetchWalletSummary,
+  rejectRideOnServer,
+  reportDriverLocation,
+  reportEmergencyToServer,
+  fetchSystemConfig,
+  subscribeToIncomingRides,
+  submitPassengerRatingToServer,
+  syncDriverPresenceToServer,
+  updateRideStatusOnServer,
+} from './services/tripSyncService';
 import { loadAppConfig, saveAppConfig } from './config/appConfig';
 
 export default function App() {
   const [appConfig, setAppConfig] = useState(() => loadAppConfig());
   const [debugInfoVisible, setDebugInfoVisible] = useState(() => loadAppConfig().debugMode);
 
-  // Core App State (Persisted in LocalStorage / Firebase)
+  // Core app state persisted locally and synchronized with the central API.
   const [profile, setProfile] = useState<DriverProfile>(() => {
     const saved = localStorage.getItem('vixy_driver_profile');
     if (saved) {
@@ -63,6 +79,7 @@ export default function App() {
   });
 
   const [transactions, setTransactions] = useState<WalletTransaction[]>(INITIAL_WALLET_TRANSACTIONS);
+  const [systemConfig, setSystemConfig] = useState<Record<string, string>>({});
   const [currentTab, setCurrentTab] = useState<TabType>('map');
   
   // Theme State (10 Theme Options)
@@ -88,18 +105,13 @@ export default function App() {
   });
   
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [isDebugConsoleOpen, setIsDebugConsoleOpen] = useState(false);
 
   const isDetenido = balanceUsd < MIN_BALANCE_THRESHOLD;
-  const appId = profile.cedula && profile.cedula !== 'V-00.000.000'
-    ? `vixy-driver-${profile.cedula}`
-    : 'vixy-driver-demo';
+  const appId = profile.cedula ? `vixy-driver-${profile.cedula}` : 'vixy-driver-unregistered';
 
-  // Boot Firebase connection test & initial sync
+  // Keep the central API as the only synchronization path.
   useEffect(() => {
-    testFirebaseConnection();
-    if (profile.cedula && profile.cedula !== 'V-00.000.000') {
-      syncDriverProfileToFirebase(profile);
-    }
     if (appConfig.debugMode) {
       console.info('[Vixy Debug]', {
         appName: appConfig.appName,
@@ -107,38 +119,93 @@ export default function App() {
         interconnectionKeyConfigured: Boolean(appConfig.interconnectionKey),
       });
     }
-  }, [appConfig.debugMode, appConfig.appName, appConfig.logoUrl, appConfig.interconnectionKey, profile]);
+  }, [appConfig.debugMode, appConfig.appName, appConfig.logoUrl, appConfig.interconnectionKey]);
 
   // Auto-enforce "Estado Detenido" if balance drops below -$0.50
   useEffect(() => {
     if (isDetenido && profile.isActiveOnline) {
       const updated = { ...profile, isActiveOnline: false, isSuspendedByBalance: true };
       setProfile(updated);
-      syncDriverProfileToFirebase(updated);
+      syncDriverProfileToAdmin(updated);
       if (activeTrip) {
         alert('ADVERTENCIA: Tu saldo ha caído por debajo de -$0.50 USD. Estás en Estado Detenido.');
       }
     }
   }, [balanceUsd, isDetenido]);
 
-  // Simulate incoming trip offer when driver turns online
+  // Real GPS tracking: request permission and follow the device location so
+  // the driver's actual position (not a simulated point) is used both on the
+  // map and when broadcasting presence to the central API. Falls back silently to
+  // the last known position (e.g. on web preview without GPS hardware).
   useEffect(() => {
-    if (profile.isActiveOnline && !activeTrip && !incomingTripOffer && !isDetenido) {
-      const timer = setTimeout(() => {
-        // Select random offer from sample list
-        const randomOffer = SAMPLE_TRIP_OFFERS[Math.floor(Math.random() * SAMPLE_TRIP_OFFERS.length)];
-        // Filter by offered service line
-        if (profile.servicesOffered.includes(randomOffer.serviceType)) {
-          setIncomingTripOffer({ ...randomOffer, id: `VX-${Math.floor(5000 + Math.random() * 1000)}` });
-        }
-      }, 4000);
+    let watchId: string | null = null;
+    let cancelled = false;
 
-      return () => clearTimeout(timer);
-    }
+    const startWatching = async () => {
+      try {
+        const permission = await Geolocation.checkPermissions();
+        if (permission.location !== 'granted' && permission.coarseLocation !== 'granted') {
+          const requested = await Geolocation.requestPermissions();
+          if (requested.location !== 'granted' && requested.coarseLocation !== 'granted') {
+            console.warn('[Vixy GPS] Permiso de ubicación no concedido; el conductor no podrá recibir solicitudes.');
+            return;
+          }
+        }
+
+        watchId = await Geolocation.watchPosition(
+          { enableHighAccuracy: true, timeout: 15000 },
+          (position, err) => {
+            if (cancelled || err || !position) return;
+            setDriverPosition({ lat: position.coords.latitude, lng: position.coords.longitude });
+          },
+        );
+      } catch (error) {
+        console.warn('[Vixy GPS] No se pudo activar el GPS del dispositivo:', error);
+      }
+    };
+
+    startWatching();
+
+    return () => {
+      cancelled = true;
+      if (watchId) Geolocation.clearWatch({ id: watchId }).catch(() => {});
+    };
+  }, []);
+
+  // Broadcast presence (online status + live GPS) to the central API so the
+  // passenger app can see this driver, and keep the wallet/verification
+  // admin API in sync too. Also persists a real GPS heartbeat + history row
+  // (vixy_driver_locations) so the admin panel can track live position.
+  useEffect(() => {
+    if (!profile.isActiveOnline) return;
+    syncDriverPresenceToServer(profile, driverPosition);
+    reportDriverLocation(profile.cedula, driverPosition, profile.isActiveOnline, activeTrip?.id);
+    const intervalId = window.setInterval(() => {
+      syncDriverPresenceToServer(profile, driverPosition);
+      reportDriverLocation(profile.cedula, driverPosition, profile.isActiveOnline, activeTrip?.id);
+    }, 8000);
+    return () => window.clearInterval(intervalId);
+  }, [profile.isActiveOnline, profile.id, driverPosition, activeTrip?.id]);
+
+  // Listen in near real time for passenger trip requests published to MySQL
+  // (the same channel the Vixy Passenger app writes to via /rides).
+  useEffect(() => {
+    if (!profile.isActiveOnline || activeTrip || incomingTripOffer || isDetenido) return;
+    if (profile.servicesOffered.length === 0) return;
+
+    const unsubscribe = subscribeToIncomingRides(profile.servicesOffered, (trip) => {
+      setIncomingTripOffer((current) => current || trip);
+    });
+
+    return () => unsubscribe();
   }, [profile.isActiveOnline, activeTrip, incomingTripOffer, isDetenido, profile.servicesOffered]);
 
   // Toggle Driver Online / Offline
   const handleToggleOnline = () => {
+    if (profile.isApproved !== true) {
+      alert('Tu cuenta aún está pendiente de aprobación por el servicio web.');
+      return;
+    }
     if (isDetenido) {
       alert('NO PUEDES CONECTARTE: Tu saldo es menor a -$0.50 USD. Por favor realiza una recarga en la cartera.');
       setCurrentTab('wallet');
@@ -154,7 +221,6 @@ export default function App() {
     const updatedProfile = { ...profile, isActiveOnline: updatedOnline };
     setProfile(updatedProfile);
     syncDriverProfileToAdmin(updatedProfile); // Transmit to https://vhixy.site/
-    syncDriverProfileToFirebase(updatedProfile); // Sync to Firebase Firestore
   };
 
   useEffect(() => {
@@ -162,7 +228,7 @@ export default function App() {
 
     const pollCommands = async () => {
       try {
-        const response = await fetch(`${appConfig.adminBaseUrl}/commands/${encodeURIComponent(appId)}`, {
+        const response = await fetch(`${appConfig.adminBaseUrl}/php-api/api/commands/queue.php?appId=${encodeURIComponent(appId)}`, {
           method: 'GET',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
@@ -213,8 +279,19 @@ export default function App() {
     };
   }, [appConfig.adminBaseUrl, appId]);
 
-  // Accept incoming trip offer
-  const handleAcceptTrip = (trip: TripService) => {
+  // Accept incoming trip offer. MySQL is the source of truth (it is the
+  // same /rides doc the passenger app is watching); the php-api call is
+  // best-effort only, for the vhixy.site admin ledger.
+  const handleAcceptTrip = async (trip: TripService) => {
+    const accepted = await acceptRideOnServer(trip.id, profile);
+    if (!accepted) {
+      setIncomingTripOffer(null);
+      alert('Este viaje ya fue tomado o no está disponible.');
+      return;
+    }
+
+    acceptTripInAdmin(trip.id, profile.cedula).catch(() => {});
+
     setIncomingTripOffer(null);
     const acceptedTrip: TripService = {
       ...trip,
@@ -227,13 +304,16 @@ export default function App() {
     setIsPresentationCardOpen(true);
   };
 
-  // Reject incoming trip offer
+  // Reject incoming trip offer; the rejection is logged server-side (vixy_trip_events)
   const handleRejectTrip = () => {
+    if (incomingTripOffer) {
+      rejectRideOnServer(incomingTripOffer.id, profile.cedula);
+    }
     setIncomingTripOffer(null);
   };
 
-  // Step trip forward in simulation
-  const handleSimulateStep = () => {
+  // Step the active trip forward and persist each transition centrally.
+  const handleSimulateStep = async () => {
     if (!activeTrip) return;
 
     if (activeTrip.status === 'accepted' || activeTrip.status === 'en_camino_pasajero') {
@@ -242,37 +322,49 @@ export default function App() {
         lat: activeTrip.pickupLocation.lat,
         lng: activeTrip.pickupLocation.lng,
       });
-      setActiveTrip({ ...activeTrip, status: 'en_punto_recogida' });
+      await handleUpdateTripStatus('en_punto_recogida');
     } else if (activeTrip.status === 'en_punto_recogida') {
-      setActiveTrip({ ...activeTrip, status: 'en_trayecto_destino' });
+      await handleUpdateTripStatus('en_trayecto_destino');
     } else if (activeTrip.status === 'en_trayecto_destino') {
       // Move driver to destination
       setDriverPosition({
         lat: activeTrip.dropoffLocation.lat,
         lng: activeTrip.dropoffLocation.lng,
       });
-      handleCompleteTrip();
+      const updated = await updateRideStatusOnServer(activeTrip.id, 'completed');
+      updateTripStatusInAdmin(activeTrip.id, 'completed').catch(() => {});
+      if (updated) handleCompleteTrip({ ...activeTrip, status: 'completed' });
     }
   };
 
-  // Update active trip status
-  const handleUpdateTripStatus = (newStatus: TripStatus) => {
+  // Update active trip status in the central API.
+  const handleUpdateTripStatus = async (newStatus: TripStatus) => {
     if (!activeTrip) return;
-    setActiveTrip({ ...activeTrip, status: newStatus });
+    if (await updateRideStatusOnServer(activeTrip.id, newStatus)) {
+      setActiveTrip({ ...activeTrip, status: newStatus });
+    }
+    updateTripStatusInAdmin(activeTrip.id, newStatus).catch(() => {});
   };
 
   // Cancel trip
-  const handleCancelTrip = (reason: string) => {
+  const handleCancelTrip = async (reason: string) => {
     if (!activeTrip) return;
+    const cancelled = await updateRideStatusOnServer(activeTrip.id, 'cancelled', reason);
+    if (!cancelled) {
+      alert('No se pudo registrar la cancelación en el servicio central.');
+      return;
+    }
+    updateTripStatusInAdmin(activeTrip.id, 'cancelled', reason).catch(() => {});
     alert(`Viaje cancelado por el conductor. Motivo: ${reason}`);
     setActiveTrip(null);
   };
 
   // Complete Trip & Process Commission (Deducción del 10% fija)
-  const handleCompleteTrip = () => {
-    if (!activeTrip) return;
+  const handleCompleteTrip = (tripToComplete?: TripService) => {
+    const completedTrip = tripToComplete || activeTrip;
+    if (!completedTrip) return;
 
-    const commissionFee = activeTrip.commissionFeeUsd; // 10%
+    const commissionFee = completedTrip.commissionFeeUsd; // 10%
     const newBalance = balanceUsd - commissionFee;
 
     setBalanceUsd(newBalance);
@@ -284,54 +376,84 @@ export default function App() {
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       type: 'commission_fee',
       amountUsd: -commissionFee,
-      description: `Comisión Vixy (10%) - Viaje #${activeTrip.id}`,
+      description: `Comisión Vixy (10%) - Viaje #${completedTrip.id}`,
       status: 'completed',
     };
 
     setTransactions((prev) => [newTx, ...prev]);
 
     // Transmit trip ledger and 10% commission entry to https://vhixy.site/
-    syncTripLedgerToAdmin(activeTrip);
-
-    // Sync trip and commission transaction to Firebase Firestore
-    syncTripToFirebase(activeTrip);
-    syncTransactionToFirebase(newTx);
+    syncTripLedgerToAdmin(completedTrip);
 
     // Open rating modal
-    setCompletedTripForRating(activeTrip);
+    setCompletedTripForRating(completedTrip);
     setIsRatingModalOpen(true);
     setActiveTrip(null);
   };
 
   // Submit passenger rating
   const handleSubmitPassengerRating = (rating: number, feedback: string) => {
+    if (completedTripForRating) {
+      submitPassengerRatingToServer(completedTripForRating.id, rating, feedback);
+    }
     setIsRatingModalOpen(false);
     setCompletedTripForRating(null);
     const updated = { ...profile, totalTrips: profile.totalTrips + 1 };
     setProfile(updated);
-    syncDriverProfileToFirebase(updated);
+    syncDriverProfileToAdmin(updated);
   };
 
   // Wallet recharge transaction
   const handleAddTransaction = (tx: WalletTransaction) => {
     setTransactions((prev) => [tx, ...prev]);
     setBalanceUsd((prev) => prev + tx.amountUsd);
-    syncTransactionToFirebase(tx);
 
     // If new user, set initial recharge true
     if (!profile.hasInitialRecharge) {
       const updated = { ...profile, hasInitialRecharge: true };
       setProfile(updated);
-      syncDriverProfileToFirebase(updated);
+      syncDriverProfileToAdmin(updated);
     }
   };
 
+  // Load the real wallet balance + transaction history from MySQL (source of truth).
+  useEffect(() => {
+    if (!profile.cedula) return;
+    let cancelled = false;
+    fetchWalletSummary(profile.cedula).then((summary) => {
+      if (cancelled || !summary) return;
+      setBalanceUsd(summary.balanceUsd);
+      setTransactions(summary.transactions);
+    });
+    return () => { cancelled = true; };
+  }, [profile.cedula]);
+
+  useEffect(() => {
+    fetchSystemConfig().then(setSystemConfig);
+  }, []);
+
+  // Sends a real, non-simulated emergency alert (SOS/robo/accidente) with live GPS.
+  const handleSendEmergencyAlert = (type: 'robo' | 'accidente') => {
+    return reportEmergencyToServer(profile.cedula, type, driverPosition, activeTrip?.id);
+  };
+
   // Account login/logout switcher
-  const handleLoginSuccess = (newProfile: DriverProfile) => {
+  const handleLoginSuccess = async (newProfile: DriverProfile) => {
     setProfile(newProfile);
     localStorage.setItem('vixy_driver_profile', JSON.stringify(newProfile));
+    const result = await syncDriverProfileToAdmin(newProfile);
+    if (!result.success) {
+      alert(`No se pudo registrar el conductor en el servidor central: ${result.message}`);
+    }
+    syncDriverPresenceToServer(newProfile, driverPosition);
     setIsLoginModalOpen(false);
     setBalanceUsd(newProfile.hasInitialRecharge ? 10.00 : 0.00);
+  };
+
+  const handleProfileUpdate = (updated: DriverProfile) => {
+    setProfile(updated);
+    localStorage.setItem('vixy_driver_profile', JSON.stringify(updated));
+    syncDriverProfileToAdmin(updated);
   };
 
   const handleConfigChange = (updates: Partial<typeof appConfig>) => {
@@ -363,12 +485,13 @@ export default function App() {
         onOpenThemeModal={() => setIsThemeModalOpen(true)}
         onOpenAdminModal={() => setIsAdminModalOpen(true)}
         onOpenUniversityModal={() => setIsUniversityModalOpen(true)}
+        onOpenDebugConsole={() => setIsDebugConsoleOpen(true)}
         currentTheme={currentTheme}
         appConfig={appConfig}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 p-3 sm:p-6 pb-20 sm:pb-6 max-w-7xl w-full mx-auto space-y-4">
+      <main className="flex-1 p-3 sm:p-6 pb-24 sm:pb-6 max-w-7xl w-full mx-auto space-y-4">
         {debugInfoVisible && (
           <div className="rounded-2xl border border-cyan-800/70 bg-cyan-950/60 p-3 text-xs text-cyan-100 shadow-lg">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -462,17 +585,14 @@ export default function App() {
         {currentTab === 'profile' && (
           <ProfileView
             profile={profile}
-            onUpdateProfile={(updated) => {
-              setProfile(updated);
-              syncDriverProfileToFirebase(updated);
-            }}
+            onUpdateProfile={handleProfileUpdate}
             onOpenPresentationCard={() => setIsPresentationCardOpen(true)}
           />
         )}
 
         {/* TAB 4: SOPORTE AL CONDUCTOR */}
         {currentTab === 'support' && (
-          <SupportView />
+          <SupportView systemConfig={systemConfig} />
         )}
 
         {/* TAB 5: PREGUNTAS FRECUENTES */}
@@ -503,6 +623,7 @@ export default function App() {
         isOpen={isPanicModalOpen}
         onClose={() => setIsPanicModalOpen(false)}
         driverLocation={driverPosition}
+        onSendAlert={handleSendEmergencyAlert}
       />
 
       {/* Post-Trip Passenger Rating Modal */}
@@ -518,6 +639,14 @@ export default function App() {
         isOpen={isLoginModalOpen}
         onLoginSuccess={handleLoginSuccess}
         onClose={() => setIsLoginModalOpen(false)}
+      />
+
+      {/* Debug Console: verifies real connectivity + requests being emitted */}
+      <DebugConsoleModal
+        isOpen={isDebugConsoleOpen}
+        onClose={() => setIsDebugConsoleOpen(false)}
+        profile={profile}
+        driverPosition={driverPosition}
       />
 
       {/* 10 Theme Selector Modal */}

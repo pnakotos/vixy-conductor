@@ -1,39 +1,49 @@
 import React, { useState } from 'react';
-import { ShieldAlert, AlertTriangle, CheckCircle2, Lock, Radio, X } from 'lucide-react';
+import { ShieldAlert, AlertTriangle, CheckCircle2, Lock, Radio, X, XCircle } from 'lucide-react';
 
 interface PanicModalProps {
   isOpen: boolean;
   onClose: () => void;
   driverLocation: { lat: number; lng: number };
+  onSendAlert: (type: 'robo' | 'accidente') => Promise<{ success: boolean; message: string }>;
 }
 
 export const PanicModal: React.FC<PanicModalProps> = ({
   isOpen,
   onClose,
   driverLocation,
+  onSendAlert,
 }) => {
   const [selectedEmergency, setSelectedEmergency] = useState<'robo' | 'accidente' | null>(null);
   const [isTransmitting, setIsTransmitting] = useState(false);
   const [isSent, setIsSent] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSendAlert = (type: 'robo' | 'accidente') => {
+  const handleSendAlert = async (type: 'robo' | 'accidente') => {
     setSelectedEmergency(type);
     setIsTransmitting(true);
+    setErrorMessage(null);
 
-    // Silent transmission simulation (no loud sound)
-    setTimeout(() => {
-      setIsTransmitting(false);
+    const result = await onSendAlert(type);
+
+    setIsTransmitting(false);
+    if (result.success) {
       setIsSent(true);
-    }, 1500);
+    } else {
+      setErrorMessage(result.message || 'No se pudo transmitir la alerta. Intenta de nuevo.');
+      setSelectedEmergency(null);
+    }
   };
 
   const handleCloseModal = () => {
     setIsSent(false);
     setSelectedEmergency(null);
+    setErrorMessage(null);
     onClose();
   };
+
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-fade-in">
@@ -78,6 +88,12 @@ export const PanicModal: React.FC<PanicModalProps> = ({
         {/* State 1: Choose Option */}
         {!isTransmitting && !isSent && (
           <div className="space-y-3 pt-1">
+            {errorMessage && (
+              <div className="bg-red-950/90 border border-red-700 rounded-xl p-2.5 text-xs text-red-200 flex items-center gap-2">
+                <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
             <div className="text-xs font-bold text-zinc-300 uppercase tracking-wider text-center">
               Selecciona el Tipo de Emergencia:
             </div>

@@ -5,14 +5,26 @@
   "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https",
-    "cleartext": false
+    "cleartext": false,
+    "allowNavigation": [
+      "vhixy.site",
+      "*.vhixy.site",
+      "*.googleapis.com",
+      "localhost",
+      "127.0.0.1",
+      "10.0.2.2",
+      "192.168.*"
+    ]
   },
   "android": {
     "allowMixedContent": false,
     "captureInput": true,
-    "webContentsDebuggingEnabled": false
+    "webContentsDebuggingEnabled": true
   },
   "plugins": {
+    "Geolocation": {
+      "permissions": ["location"]
+    },
     "SplashScreen": {
       "launchShowDuration": 2000,
       "backgroundColor": "#09090b",

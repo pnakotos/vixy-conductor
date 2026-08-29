@@ -1,4 +1,4 @@
-import { DriverProfile, PaymentGatewayInfo, TripService, WalletTransaction } from '../types';
+import { DriverProfile, PaymentGatewayInfo, TripService, VehicleInfo, WalletTransaction } from '../types';
 
 export const OFFICIAL_BCV_RATE = 68.50; // Tasa Oficial Banco Central de Venezuela
 export const COMMISSION_PERCENTAGE = 10; // 10% Comision fija de Vixy Driver
@@ -6,208 +6,48 @@ export const MIN_BALANCE_THRESHOLD = -0.50; // Saldo minimo -$0.50 antes de esta
 export const MIN_INITIAL_RECHARGE_USD = 5.00; // Recarga minima obligatoria para usuarios nuevos
 
 export const INITIAL_DRIVER_PROFILE: DriverProfile = {
-  id: 'DRV-78902',
-  fullName: 'Conductor Registrado',
-  cedula: 'V-00.000.000',
-  phone: '+58 412-0000000',
-  email: 'conductor.vixy@gmail.com',
-  profilePhotoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=400',
-  plateNumber: 'AB1C23D', // Número de Placa obligatorio
+  id: '', fullName: '', cedula: '', phone: '', email: '', profilePhotoUrl: '', plateNumber: '',
   rating: 5.0,
   totalTrips: 0,
   acceptanceRate: 100,
-  servicesOffered: ['moto', 'taxi', 'delivery'],
-  city: 'Caracas, Distrito Capital',
-  isVerifiedByVixy: true,
-  isApproved: true,
+  registeredServices: [],
+  servicesOffered: [],
+  city: '',
+  isVerifiedByVixy: false,
+  isApproved: false,
   isActiveOnline: false,
   isSuspendedByBalance: false,
   hasInitialRecharge: false,
-  vehicles: {
-    moto: {
-      type: 'moto',
-      brand: 'Bera',
-      model: 'SBR 150',
-      year: 2024,
-      color: 'Negro',
-      plateNumber: 'AB1C23D',
-      photoUrl: 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=600',
-      hasHelmet: true,
-    },
-    taxi: {
-      type: 'taxi',
-      brand: 'Chevrolet',
-      model: 'Aveo LT',
-      year: 2014,
-      color: 'Gris Plata',
-      plateNumber: 'AB1C23D',
-      photoUrl: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&q=80&w=600',
-      seatsCount: 4,
-    },
-    delivery: {
-      type: 'delivery',
-      brand: 'Bera',
-      model: 'SBR 150',
-      year: 2024,
-      color: 'Negro',
-      plateNumber: 'AB1C23D',
-      photoUrl: 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=600',
-      hasThermalBag: true,
-    },
-  },
-  documents: [
-    {
-      id: 'doc-foto-vehiculo',
-      name: 'Fotografía del Vehículo y Placa',
-      legalBasis: 'Art. 52 Ley de Tránsito Terrestre - Identificación de Vehículos',
-      status: 'approved',
-      url: 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=600',
-      requiredFor: ['moto', 'taxi', 'delivery'],
-      notes: 'Foto clara frontal y trasera con número de placa legible.',
-    },
-    {
-      id: 'doc-licencia',
-      name: 'Licencia de Conducir (INTT)',
-      legalBasis: 'Art. 63 Ley de Tránsito Terrestre (2da Grado Moto / 3ra Carro)',
-      status: 'approved',
-      degree: '3ra Grado (Vehículos hasta 9 puestos)',
-      documentNumber: 'LIC-INTT-VZLA',
-      expiryDate: '2028-11-15',
-      url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&q=80&w=600',
-      requiredFor: ['moto', 'taxi', 'delivery'],
-      notes: 'Vigente emitida por el Instituto Nacional de Transporte Terrestre (INTT).',
-    },
-    {
-      id: 'doc-certificado-medico',
-      name: 'Certificado Médico de Salud Integral',
-      legalBasis: 'Art. 64 Ley de Tránsito Terrestre - Aptitud física para conducir',
-      status: 'approved',
-      documentNumber: 'CMSI-SALUD-DF',
-      expiryDate: '2027-05-20',
-      url: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&q=80&w=600',
-      requiredFor: ['moto', 'taxi', 'delivery'],
-      notes: 'Emitido por Colegio de Médicos o Federación Médica Venezolana.',
-    },
-    {
-      id: 'doc-rcv',
-      name: 'Responsabilidad Civil de Vehículos (RCV)',
-      legalBasis: 'Art. 58 Ley de Tránsito Terrestre - Póliza de Seguro Obligatorio',
-      status: 'approved',
-      policyNumber: 'RCV-POL-SEGUROS-VZLA',
-      expiryDate: '2027-01-10',
-      url: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&q=80&w=600',
-      requiredFor: ['moto', 'taxi', 'delivery'],
-      notes: 'Póliza vigente contra daños a terceros conforme a regulación nacional.',
-    },
-    {
-      id: 'doc-cedula',
-      name: 'Cédula de Identidad Venezolana',
-      legalBasis: 'Art. 16 Ley Orgánica de Identificación',
-      status: 'approved',
-      documentNumber: 'V-00.000.000',
-      url: 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=600',
-      requiredFor: ['moto', 'taxi', 'delivery'],
-      notes: 'Documento original laminado V- o E- vigentes.',
-    },
-  ],
+  vehicles: { moto: null, taxi: null, delivery: null },
+  documents: [],
 };
 
 export function createNewDriverProfile(data: {
-  fullName: string;
-  cedula: string;
-  phone: string;
-  email?: string;
-  plateNumber: string;
-  vehicleModel?: string;
-  city?: string;
-  servicesOffered: ('moto' | 'taxi' | 'delivery')[];
+  fullName: string; cedula: string; phone: string; email?: string; plateNumber: string;
+  vehicleModel?: string; city?: string; servicesOffered: ('moto' | 'taxi' | 'delivery')[];
 }): DriverProfile {
-  const formattedCedula = data.cedula.toUpperCase().startsWith('V-') || data.cedula.toUpperCase().startsWith('E-')
-    ? data.cedula.toUpperCase()
-    : `V-${data.cedula.trim()}`;
-
-  const cleanPlate = data.plateNumber.toUpperCase().trim();
-
+  const formattedCedula = /^(V-|E-)/i.test(data.cedula.trim()) ? data.cedula.trim().toUpperCase() : `V-${data.cedula.trim()}`;
+  const cleanPlate = data.plateNumber.trim().toUpperCase();
+  const model = data.vehicleModel?.trim() || 'Por registrar';
+  const brand = model.split(' ')[0];
+  const vehicle = (type: 'moto' | 'taxi' | 'delivery'): VehicleInfo => ({
+    type, brand, model, year: new Date().getFullYear(), color: '', plateNumber: cleanPlate, photoUrl: '',
+    ...(type === 'moto' ? { hasHelmet: false } : type === 'taxi' ? { seatsCount: 4 } : { hasThermalBag: false }),
+  });
   return {
-    ...INITIAL_DRIVER_PROFILE,
-    id: `DRV-${Math.floor(100000 + Math.random() * 900000)}`,
-    fullName: data.fullName.trim(),
-    cedula: formattedCedula,
-    phone: data.phone.trim() || '+58 412-0000000',
-    email: data.email?.trim() || `${formattedCedula.replace(/\D/g, '')}@vixydriver.app`,
-    plateNumber: cleanPlate,
-    city: data.city || 'Caracas, Distrito Capital',
-    servicesOffered: data.servicesOffered.length > 0 ? data.servicesOffered : ['taxi'],
-    hasInitialRecharge: false,
-    rating: 5.0,
-    totalTrips: 0,
+    ...INITIAL_DRIVER_PROFILE, id: `DRV-${crypto.randomUUID()}`, fullName: data.fullName.trim(), cedula: formattedCedula,
+    phone: data.phone.trim(), email: data.email?.trim() || '', plateNumber: cleanPlate, city: data.city?.trim() || '',
+    registeredServices: data.servicesOffered,
+    servicesOffered: data.servicesOffered,
     vehicles: {
-      moto: {
-        type: 'moto',
-        brand: data.vehicleModel?.split(' ')[0] || 'Bera',
-        model: data.vehicleModel || 'SBR 150',
-        year: 2024,
-        color: 'Negro',
-        plateNumber: cleanPlate,
-        photoUrl: 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=600',
-        hasHelmet: true,
-      },
-      taxi: {
-        type: 'taxi',
-        brand: data.vehicleModel?.split(' ')[0] || 'Chevrolet',
-        model: data.vehicleModel || 'Particular',
-        year: 2014,
-        color: 'Gris Plata',
-        plateNumber: cleanPlate,
-        photoUrl: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&q=80&w=600',
-        seatsCount: 4,
-      },
-      delivery: {
-        type: 'delivery',
-        brand: data.vehicleModel?.split(' ')[0] || 'Bera',
-        model: data.vehicleModel || 'SBR 150',
-        year: 2024,
-        color: 'Negro',
-        plateNumber: cleanPlate,
-        photoUrl: 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=600',
-        hasThermalBag: true,
-      }
-    }
+      moto: data.servicesOffered.includes('moto') ? vehicle('moto') : null,
+      taxi: data.servicesOffered.includes('taxi') ? vehicle('taxi') : null,
+      delivery: data.servicesOffered.includes('delivery') ? vehicle('delivery') : null,
+    },
   };
 }
 
 export const INITIAL_WALLET_TRANSACTIONS: WalletTransaction[] = [
-  {
-    id: 'tx-1001',
-    date: '2026-07-23',
-    time: '08:15 AM',
-    type: 'recharge',
-    amountUsd: 10.00,
-    amountVes: 685.00,
-    bcvRateUsed: 68.50,
-    method: 'pago_movil',
-    referenceNumber: '0098124578',
-    description: 'Recarga aprobada vía Pago Móvil Banesco',
-    status: 'completed',
-  },
-  {
-    id: 'tx-1002',
-    date: '2026-07-23',
-    time: '08:42 AM',
-    type: 'commission_fee',
-    amountUsd: -0.80,
-    description: 'Comisión Vixy (10%) - Viaje #VX-4891',
-    status: 'completed',
-  },
-  {
-    id: 'tx-1003',
-    date: '2026-07-23',
-    time: '09:10 AM',
-    type: 'commission_fee',
-    amountUsd: -0.50,
-    description: 'Comisión Vixy (10%) - Delivery #VX-4892',
-    status: 'completed',
-  },
 ];
 
 export const PAYMENT_GATEWAYS: PaymentGatewayInfo[] = [

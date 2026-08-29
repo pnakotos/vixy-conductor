@@ -40,6 +40,8 @@ export interface DriverProfile {
   rating: number;
   totalTrips: number;
   acceptanceRate: number;
+  /** Servicios registrados con el vehículo del conductor. No se pueden añadir desde el perfil. */
+  registeredServices: ServiceType[];
   servicesOffered: ServiceType[];
   vehicles: Record<ServiceType, VehicleInfo | null>;
   documents: DriverDocument[];

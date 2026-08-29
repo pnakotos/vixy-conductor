@@ -18,51 +18,92 @@ $email = vixy_clean_string($input['email'] ?? '', 150);
 $plate = vixy_clean_string($input['plate'] ?? '', 20);
 $city = vixy_clean_string($input['city'] ?? '', 100);
 $online = !empty($input['online']);
-$approved = array_key_exists('approved', $input) ? (bool) $input['approved'] : true;
+$lat = isset($input['lat']) ? (float) $input['lat'] : null;
+$lng = isset($input['lng']) ? (float) $input['lng'] : null;
+$vehicles = is_array($input['vehicles'] ?? null) ? $input['vehicles'] : [];
+$servicesOffered = array_values(array_unique(array_map(
+    'vixy_clean_string',
+    array_column($vehicles, 'type')
+)));
 
 if ($cedula === '' || $fullName === '') {
     vixy_json_error(422, 'validation_error', 'cedula y fullName son obligatorios');
 }
 
+// Regla de negocio: la placa de un conductor nunca puede coincidir con su cedula.
+if ($plate !== '' && strcasecmp($plate, $cedula) === 0) {
+    vixy_json_error(422, 'plate_equals_cedula', 'La placa del vehiculo no puede ser igual a la cedula');
+}
+
 $pdo = vixy_db();
-$stmt = $pdo->prepare(
-    'INSERT INTO vixy_drivers (cedula, full_name, phone, email, plate_number, city, is_active_online, is_approved, last_seen_at)
-     VALUES (:cedula, :full_name, :phone, :email, :plate, :city, :online, :approved, NOW())
-     ON DUPLICATE KEY UPDATE
-        full_name = VALUES(full_name),
-        phone = VALUES(phone),
-        email = VALUES(email),
-        plate_number = VALUES(plate_number),
-        city = VALUES(city),
-        is_active_online = VALUES(is_active_online),
-        is_approved = VALUES(is_approved),
-        last_seen_at = NOW()'
-);
+$username = vixy_username_from_cedula($cedula);
 
-$stmt->execute([
-    'cedula' => $cedula,
-    'full_name' => $fullName,
-    'phone' => $phone,
-    'email' => $email !== '' ? $email : null,
-    'plate' => $plate !== '' ? $plate : null,
-    'city' => $city !== '' ? $city : null,
-    'online' => $online ? 1 : 0,
-    'approved' => $approved ? 1 : 0,
-]);
+$driverStmt = $pdo->prepare('SELECT id FROM drivers WHERE doc_cedula_number = :cedula OR username = :username LIMIT 1');
+$driverStmt->execute(['cedula' => $cedula, 'username' => $username]);
+$driverId = $driverStmt->fetchColumn();
 
-$logStmt = $pdo->prepare(
-    'INSERT INTO vixy_sync_logs (app_source, endpoint, action, status, details)
-     VALUES (:app_source, :endpoint, :action, :status, :details)'
-);
-$logStmt->execute([
-    'app_source' => 'driver-app',
-    'endpoint' => '/api/drivers/sync.php',
-    'action' => 'Sincronización de perfil de conductor',
-    'status' => 'success',
-    'details' => "Conductor {$cedula} sincronizado (placa {$plate})",
-]);
+if (!$driverId) {
+    vixy_json_error(404, 'driver_not_found', 'Conductor no encontrado; regístrate primero desde drivers/session.php');
+}
+
+// Regla de negocio: una placa solo puede pertenecer a UN conductor.
+if ($plate !== '') {
+    $plateCheck = $pdo->prepare('SELECT id FROM drivers WHERE doc_plate_number = :plate AND id <> :id LIMIT 1');
+    $plateCheck->execute(['plate' => $plate, 'id' => $driverId]);
+    if ($plateCheck->fetch()) {
+        vixy_json_error(409, 'plate_already_registered', 'Esa placa ya esta registrada por otro conductor');
+    }
+}
+
+$firstVehicle = $vehicles[0] ?? [];
+
+try {
+    $stmt = $pdo->prepare(
+        'UPDATE drivers SET
+            name = :name,
+            phone = :phone,
+            email = COALESCE(NULLIF(:email, \'\'), email),
+            location_name = :city,
+            is_online = CASE WHEN status = \'activo\' THEN :online ELSE 0 END,
+            lat = COALESCE(:lat, lat),
+            lng = COALESCE(:lng, lng),
+            last_active = NOW(),
+            doc_plate_number = COALESCE(NULLIF(:plate, \'\'), doc_plate_number),
+            doc_vehicle_model = COALESCE(NULLIF(:model, \'\'), doc_vehicle_model),
+            doc_vehicle_year = COALESCE(NULLIF(:year, \'\'), doc_vehicle_year),
+            doc_vehicle_color = COALESCE(NULLIF(:color, \'\'), doc_vehicle_color)
+         WHERE id = :id'
+    );
+
+    $stmt->execute([
+        'name' => $fullName,
+        'phone' => $phone,
+        'email' => $email,
+        'city' => $city !== '' ? $city : null,
+        'online' => $online ? 1 : 0,
+        'lat' => $lat,
+        'lng' => $lng,
+        'plate' => $plate,
+        'model' => vixy_clean_string($firstVehicle['model'] ?? '', 80),
+        'year' => is_numeric($firstVehicle['year'] ?? null) ? (string) (int) $firstVehicle['year'] : '',
+        'color' => vixy_clean_string($firstVehicle['color'] ?? '', 40),
+        'id' => $driverId,
+    ]);
+} catch (PDOException $e) {
+    if ($e->getCode() === '23000') {
+        vixy_json_error(409, 'driver_conflict', 'Ese correo ya está en uso por otro conductor');
+    }
+    vixy_json_error(422, 'driver_sync_rejected', 'No se pudo guardar el conductor: ' . $e->getMessage());
+}
+
+// Sincroniza los renglones de servicio ofrecidos (moto/taxi/delivery); "delivery"
+// reutiliza la misma placa que taxi/moto, no es un vehículo aparte.
+if (count($servicesOffered) > 0) {
+    vixy_set_driver_services($pdo, (string) $driverId, $servicesOffered);
+}
 
 vixy_json_response([
     'ok' => true,
     'message' => 'Conductor sincronizado correctamente',
 ]);
+

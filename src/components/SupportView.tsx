@@ -1,11 +1,19 @@
 import React, { useState } from 'react';
 import { Headphones, MessageSquare, PhoneCall, Send, ShieldAlert, CheckCircle2, Clock, HelpCircle } from 'lucide-react';
 
-export const SupportView: React.FC = () => {
+interface SupportViewProps {
+  systemConfig: Record<string, string>;
+}
+
+export const SupportView: React.FC<SupportViewProps> = ({ systemConfig }) => {
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketCategory, setTicketCategory] = useState('pago_cartera');
   const [ticketDetails, setTicketDetails] = useState('');
   const [ticketSubmitted, setTicketSubmitted] = useState(false);
+  const whatsappNumber = systemConfig.support_whatsapp || '584129876543';
+  const phoneNumber = systemConfig.support_phone || '0800-VIXY-HELP (8499)';
+  const telegramChannel = systemConfig.support_telegram || 'vixydrivervzla';
+  const whatsappLabel = whatsappNumber.startsWith('+') ? whatsappNumber : `+${whatsappNumber.replace(/^58/, '58 ')}`;
 
   const handleSubmitTicket = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,7 +48,7 @@ export const SupportView: React.FC = () => {
         
         {/* WhatsApp Direct */}
         <a
-          href="https://wa.me/584129876543"
+          href={`https://wa.me/${whatsappNumber.replace(/\D/g, '')}`}
           target="_blank"
           rel="noopener noreferrer"
           className="bg-emerald-950/60 hover:bg-emerald-950 border border-emerald-600/80 rounded-2xl p-4 transition-all shadow-lg flex flex-col justify-between space-y-3 group"
@@ -51,7 +59,7 @@ export const SupportView: React.FC = () => {
           </div>
           <div>
             <div className="font-extrabold text-white text-sm group-hover:text-emerald-300">WhatsApp Soporte Directo</div>
-            <div className="text-xs text-emerald-200/80 font-mono mt-0.5">+58 412-9876543</div>
+            <div className="text-xs text-emerald-200/80 font-mono mt-0.5">{whatsappLabel}</div>
           </div>
           <div className="text-xs font-bold text-emerald-400 flex items-center gap-1 pt-2 border-t border-emerald-800/60">
             <span>Iniciar Chat WhatsApp</span>
@@ -67,7 +75,7 @@ export const SupportView: React.FC = () => {
           </div>
           <div>
             <div className="font-extrabold text-white text-sm">Línea Telefónica Emergencia</div>
-            <div className="text-xs text-red-200/80 font-mono mt-0.5">0800-VIXY-HELP (8499)</div>
+            <div className="text-xs text-red-200/80 font-mono mt-0.5">{phoneNumber}</div>
           </div>
           <div className="text-xs font-bold text-red-300 pt-2 border-t border-red-800/60">
             Atención prioritaria vial y seguridad
@@ -76,7 +84,7 @@ export const SupportView: React.FC = () => {
 
         {/* Telegram Channel */}
         <a
-          href="https://t.me/vixydrivervzla"
+          href={`https://t.me/${telegramChannel.replace(/^@/, '')}`}
           target="_blank"
           rel="noopener noreferrer"
           className="bg-purple-950/60 hover:bg-purple-950 border border-purple-600/80 rounded-2xl p-4 transition-all shadow-lg flex flex-col justify-between space-y-3 group"
@@ -87,7 +95,7 @@ export const SupportView: React.FC = () => {
           </div>
           <div>
             <div className="font-extrabold text-white text-sm group-hover:text-purple-300">Canal Telegram Conductores</div>
-            <div className="text-xs text-purple-200/80 font-mono mt-0.5">@VixyDriverVzla</div>
+            <div className="text-xs text-purple-200/80 font-mono mt-0.5">@{telegramChannel.replace(/^@/, '')}</div>
           </div>
           <div className="text-xs font-bold text-purple-400 flex items-center gap-1 pt-2 border-t border-purple-800/60">
             <span>Unirme al Canal</span>

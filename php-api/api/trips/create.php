@@ -22,6 +22,7 @@ $pickup = $input['pickupLocation'] ?? [];
 $dropoff = $input['dropoffLocation'] ?? [];
 $fareUsd = (float) ($input['fareUsd'] ?? 0);
 $fareVes = (float) ($input['fareVes'] ?? 0);
+$paymentMethod = vixy_clean_string($input['paymentMethod'] ?? '', 40);
 
 if (!in_array($serviceType, ['moto', 'taxi', 'delivery'], true)) {
     vixy_json_error(422, 'validation_error', 'serviceType debe ser moto, taxi o delivery');
@@ -61,12 +62,12 @@ $insertStmt = $pdo->prepare(
         id, service_type, service_name, passenger_id, passenger_name_snapshot,
         pickup_address, pickup_city_area, pickup_lat, pickup_lng,
         dropoff_address, dropoff_city_area, dropoff_lat, dropoff_lng,
-        fare_usd, fare_ves, status, created_by_app
+        fare_usd, fare_ves, payment_method, status, created_by_app
     ) VALUES (
         :id, :service_type, :service_name, :passenger_id, :passenger_name,
         :pickup_address, :pickup_city_area, :pickup_lat, :pickup_lng,
         :dropoff_address, :dropoff_city_area, :dropoff_lat, :dropoff_lng,
-        :fare_usd, :fare_ves, "offered", "passenger-app"
+        :fare_usd, :fare_ves, :payment_method, "offered", "passenger-app"
     )'
 );
 
@@ -86,6 +87,7 @@ $insertStmt->execute([
     'dropoff_lng' => $dropoffLng,
     'fare_usd' => $fareUsd,
     'fare_ves' => $fareVes,
+    'payment_method' => $paymentMethod !== '' ? $paymentMethod : null,
 ]);
 
 vixy_json_response([

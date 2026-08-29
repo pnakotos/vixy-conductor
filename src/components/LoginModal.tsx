@@ -1,8 +1,37 @@
 import React, { useState } from 'react';
 import { DriverProfile } from '../types';
-import { createNewDriverProfile, INITIAL_DRIVER_PROFILE } from '../data/mockData';
-import { syncDriverProfileToFirebase } from '../services/firebaseSyncService';
-import { UserCheck, ShieldCheck, LogIn, Lock, Bike, Car, Package, UserPlus, Sparkles } from 'lucide-react';
+import { createNewDriverProfile } from '../data/mockData';
+import { loginDriverAccount, registerDriverAccount } from '../services/tripSyncService';
+import { UserCheck, ShieldCheck, LogIn, Lock, Bike, Car, Package, UserPlus } from 'lucide-react';
+
+function driverRowToProfile(driver: Record<string, any>): DriverProfile {
+  const registeredServices = Array.isArray(driver.services_offered) && driver.services_offered.length > 0
+    ? driver.services_offered
+    : [driver.category === 'mototaxi' ? 'moto' : driver.category === 'delivery' ? 'delivery' : 'taxi'];
+  const base = createNewDriverProfile({
+    fullName: driver.full_name,
+    cedula: driver.cedula,
+    phone: driver.phone || '',
+    email: driver.email || '',
+    plateNumber: driver.plate_number || '',
+    city: driver.city || '',
+    servicesOffered: registeredServices,
+  });
+  return {
+    ...base,
+    id: String(driver.id),
+    profilePhotoUrl: driver.profile_photo_url || '',
+    rating: Number(driver.rating),
+    totalTrips: Number(driver.total_trips),
+    acceptanceRate: Number(driver.acceptance_rate),
+    registeredServices,
+    isVerifiedByVixy: Boolean(Number(driver.is_verified_by_vixy)),
+    isApproved: Boolean(Number(driver.is_approved)),
+    isActiveOnline: false,
+    isSuspendedByBalance: Boolean(Number(driver.is_suspended_by_balance)),
+    hasInitialRecharge: Boolean(Number(driver.has_initial_recharge)),
+  };
+}
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -39,8 +68,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cedulaInput) {
-      alert('Por favor ingresa tu Cédula de Identidad para iniciar sesión.');
+    if (!cedulaInput || !passwordInput) {
+      alert('Por favor ingresa tu Cédula de Identidad y contraseña para iniciar sesión.');
       return;
     }
 
@@ -50,40 +79,28 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       ? cedulaInput.toUpperCase()
       : `V-${cedulaInput.trim()}`;
 
-    // Check localStorage saved profile or create session
-    const saved = localStorage.getItem('vixy_driver_profile');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as DriverProfile;
-        if (parsed.cedula.replace(/\D/g, '') === formattedCedula.replace(/\D/g, '')) {
-          onLoginSuccess(parsed);
-          setIsLoading(false);
-          return;
-        }
-      } catch (err) {
-        console.error('Error parsing stored profile:', err);
-      }
+    try {
+      const { authToken, driver } = await loginDriverAccount(formattedCedula, passwordInput);
+      localStorage.setItem('vixy_driver_auth_token', authToken);
+      onLoginSuccess(driverRowToProfile(driver));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'No se pudo contactar el servicio web.');
     }
-
-    // Fallback: Create or retrieve profile for this Cédula
-    const loggedProfile = createNewDriverProfile({
-      fullName: 'Conductor Registrado',
-      cedula: formattedCedula,
-      phone: '+58 412-0000000',
-      plateNumber: 'AB1C23D',
-      servicesOffered: ['moto', 'taxi', 'delivery'],
-    });
-
-    await syncDriverProfileToFirebase(loggedProfile);
-    localStorage.setItem('vixy_driver_profile', JSON.stringify(loggedProfile));
-    onLoginSuccess(loggedProfile);
     setIsLoading(false);
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regName || !regCedula || !regPlate) {
-      alert('Por favor completa los campos obligatorios: Nombre Completo, Cédula y Placa de Vehículo.');
+    if (!regName || !regCedula || !regPlate || !regPassword) {
+      alert('Por favor completa los campos obligatorios: Nombre Completo, Cédula, Contraseña y Placa de Vehículo.');
+      return;
+    }
+    if (regPassword.length < 6) {
+      alert('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+    if (regPlate.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() === regCedula.trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase()) {
+      alert('La placa del vehículo no puede ser igual a tu cédula de identidad.');
       return;
     }
 
@@ -94,35 +111,32 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     if (regServiceTaxi) services.push('taxi');
     if (regServiceDelivery) services.push('delivery');
 
-    const newProfile = createNewDriverProfile({
-      fullName: regName,
-      cedula: regCedula,
-      phone: regPhone,
-      email: regEmail,
-      plateNumber: regPlate,
-      vehicleModel: regVehicleModel,
-      city: regCity,
-      servicesOffered: services.length > 0 ? services : ['taxi'],
-    });
+    const formattedCedula = regCedula.toUpperCase().startsWith('V-') || regCedula.toUpperCase().startsWith('E-')
+      ? regCedula.toUpperCase()
+      : `V-${regCedula.trim()}`;
 
-    // Sync to Firestore & persist locally
-    await syncDriverProfileToFirebase(newProfile);
-    localStorage.setItem('vixy_driver_profile', JSON.stringify(newProfile));
-    
+    try {
+      const { authToken, driver } = await registerDriverAccount({
+        cedula: formattedCedula,
+        password: regPassword,
+        fullName: regName,
+        phone: regPhone,
+        email: regEmail,
+        plate: regPlate.trim().toUpperCase(),
+        city: regCity,
+        servicesOffered: services.length > 0 ? services : ['taxi'],
+      });
+      localStorage.setItem('vixy_driver_auth_token', authToken);
+      const newProfile = {
+        ...driverRowToProfile(driver),
+        registeredServices: services.length > 0 ? services : ['taxi'],
+        servicesOffered: services.length > 0 ? services : ['taxi'],
+      };
+      onLoginSuccess(newProfile);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'No se pudo registrar el conductor en el servidor central.');
+    }
     setIsLoading(false);
-    onLoginSuccess(newProfile);
-  };
-
-  const handleLoadDemoUser = () => {
-    const demoProfile = {
-      ...INITIAL_DRIVER_PROFILE,
-      fullName: 'Carlos Eduardo Mendoza',
-      cedula: 'V-20.145.890',
-      phone: '+58 412-9882233',
-      hasInitialRecharge: true,
-    };
-    localStorage.setItem('vixy_driver_profile', JSON.stringify(demoProfile));
-    onLoginSuccess(demoProfile);
   };
 
   return (
@@ -241,6 +255,18 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               </div>
             </div>
 
+            <div className="space-y-1">
+              <label className="font-bold text-zinc-300">Contraseña (mín. 6 caracteres) *:</label>
+              <input
+                type="password"
+                required
+                value={regPassword}
+                onChange={(e) => setRegPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <label className="font-bold text-zinc-300">Teléfono (WhatsApp):</label>
@@ -296,7 +322,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </div>
 
             <div className="bg-purple-950/60 border border-purple-700/60 p-2.5 rounded-xl text-[11px] text-purple-200 space-y-1">
-              <strong className="text-purple-300 block">✓ Registro Directo a Base de Datos Firestore</strong>
+              <strong className="text-purple-300 block">✓ Registro pendiente de validación central</strong>
               <p className="text-zinc-300">
                 Al registrarte se crea tu perfil oficial con tu número de Placa de Vehículo y Cédula en el servidor central.
               </p>
@@ -311,18 +337,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </button>
           </form>
         )}
-
-        {/* Quick Demo Pre-fill Option for testing */}
-        <div className="pt-2 border-t border-zinc-800 text-center">
-          <button
-            type="button"
-            onClick={handleLoadDemoUser}
-            className="text-[11px] text-zinc-400 hover:text-purple-300 font-semibold underline decoration-dotted flex items-center justify-center gap-1 mx-auto"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Cargar Datos de Prueba Rápida (Demo)</span>
-          </button>
-        </div>
 
       </div>
     </div>

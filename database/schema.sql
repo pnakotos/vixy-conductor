@@ -1,4 +1,16 @@
 -- ============================================================================
+-- OBSOLETO — NO EJECUTAR. Ver database/03_align_with_vixy_admin_schema.sql
+-- ============================================================================
+-- Este esquema `vixy_*` fue un diseño inicial que asumía una base de datos
+-- propia para la app conductor. La base de datos real de producción usa el
+-- esquema de `Index-vixy-admin` (tablas `drivers`, `rides`,
+-- `driver_wallet_transactions`, `driver_location_history`, `emergency_alerts`,
+-- etc. — ver database/README.md). La tabla `vixy_drivers` NUNCA existió en
+-- producción. Se conserva este archivo solo como referencia histórica; no lo
+-- ejecutes en la base real.
+-- ============================================================================
+
+-- ============================================================================
 -- Vixy Conductor <-> vhixy.site — Esquema MySQL/MariaDB
 -- ============================================================================
 -- Este esquema está pensado para vivir en la MISMA base de datos que ya usa
@@ -113,9 +125,15 @@ CREATE TABLE IF NOT EXISTS vixy_passengers (
   passenger_uid         VARCHAR(60)  NOT NULL,
   full_name             VARCHAR(150) NOT NULL,
   phone                 VARCHAR(30)  DEFAULT NULL,
+  email                 VARCHAR(150) DEFAULT NULL,
+  cedula                VARCHAR(20)  DEFAULT NULL,
   photo_url             VARCHAR(255) DEFAULT NULL,
   rating                DECIMAL(3,2) NOT NULL DEFAULT 5.00,
   total_trips           INT UNSIGNED NOT NULL DEFAULT 0,
+  is_verified           TINYINT(1)   NOT NULL DEFAULT 0,
+  verification_status   ENUM('unverified','pending','verified','rejected') NOT NULL DEFAULT 'unverified',
+  emergency_contact     VARCHAR(150) DEFAULT NULL,
+  emergency_phone       VARCHAR(30)  DEFAULT NULL,
   is_university_student TINYINT(1)   NOT NULL DEFAULT 0,
   university_name       VARCHAR(150) DEFAULT NULL,
   student_card_id       VARCHAR(60)  DEFAULT NULL,
@@ -187,6 +205,24 @@ CREATE TABLE IF NOT EXISTS vixy_wallet_transactions (
   updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_vixy_wallet_driver (driver_id, status),
   CONSTRAINT fk_vixy_wallet_driver FOREIGN KEY (driver_id) REFERENCES vixy_drivers (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Recargas y pagos reportados por la app pasajero.
+CREATE TABLE IF NOT EXISTS vixy_passenger_transactions (
+  id                 VARCHAR(60) NOT NULL PRIMARY KEY,
+  passenger_id       BIGINT UNSIGNED NOT NULL,
+  type               ENUM('recharge','trip_payment','refund') NOT NULL,
+  amount_usd         DECIMAL(8,2) NOT NULL DEFAULT 0,
+  amount_ves         DECIMAL(12,2) DEFAULT NULL,
+  bcv_rate_used      DECIMAL(8,2) DEFAULT NULL,
+  method             VARCHAR(20) NOT NULL,
+  reference_number   VARCHAR(60) DEFAULT NULL,
+  description        VARCHAR(255) DEFAULT NULL,
+  status             ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_vixy_passenger_transactions (passenger_id, status),
+  CONSTRAINT fk_vixy_passenger_transactions_passenger FOREIGN KEY (passenger_id) REFERENCES vixy_passengers (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------

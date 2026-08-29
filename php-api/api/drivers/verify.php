@@ -18,8 +18,8 @@ if ($cedula === '') {
 }
 
 $pdo = vixy_db();
-$stmt = $pdo->prepare('SELECT id, is_approved, is_verified_by_vixy FROM vixy_drivers WHERE cedula = :cedula LIMIT 1');
-$stmt->execute(['cedula' => $cedula]);
+$stmt = $pdo->prepare('SELECT status, doc_licencia_number, doc_licencia_url FROM drivers WHERE doc_cedula_number = :cedula OR username = :username LIMIT 1');
+$stmt->execute(['cedula' => $cedula, 'username' => vixy_username_from_cedula($cedula)]);
 $driver = $stmt->fetch();
 
 if (!$driver) {
@@ -31,22 +31,18 @@ if (!$driver) {
     ]);
 }
 
+$isApproved = $driver['status'] === 'activo';
+$licenseStatus = null;
 if ($licenseNumber !== '') {
-    $docStmt = $pdo->prepare(
-        "SELECT status FROM vixy_driver_documents
-         WHERE driver_id = :driver_id AND document_number = :license_number
-         ORDER BY updated_at DESC LIMIT 1"
-    );
-    $docStmt->execute(['driver_id' => $driver['id'], 'license_number' => $licenseNumber]);
-    $doc = $docStmt->fetch();
-    $licenseStatus = $doc['status'] ?? 'missing';
-} else {
-    $licenseStatus = null;
+    $licenseStatus = ($driver['doc_licencia_number'] === $licenseNumber && $driver['doc_licencia_url'])
+        ? ($isApproved ? 'approved' : 'pending')
+        : 'missing';
 }
 
 vixy_json_response([
     'ok' => true,
-    'verified' => (bool) $driver['is_verified_by_vixy'],
-    'approved' => (bool) $driver['is_approved'],
+    'verified' => $isApproved,
+    'approved' => $isApproved,
     'licenseStatus' => $licenseStatus,
 ]);
+
