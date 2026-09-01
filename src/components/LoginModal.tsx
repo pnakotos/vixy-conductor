@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { DriverProfile } from '../types';
-import { createNewDriverProfile, INITIAL_DRIVER_PROFILE } from '../data/mockData';
+import { createNewDriverProfile } from '../data/mockData';
 import { syncDriverProfileToFirebase } from '../services/firebaseSyncService';
-import { UserCheck, ShieldCheck, LogIn, Lock, Bike, Car, Package, UserPlus, Sparkles } from 'lucide-react';
+import { UserCheck, ShieldCheck, LogIn, Lock, Bike, Car, Package, UserPlus } from 'lucide-react';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -111,18 +111,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     
     setIsLoading(false);
     onLoginSuccess(newProfile);
-  };
-
-  const handleLoadDemoUser = () => {
-    const demoProfile = {
-      ...INITIAL_DRIVER_PROFILE,
-      fullName: 'Carlos Eduardo Mendoza',
-      cedula: 'V-20.145.890',
-      phone: '+58 412-9882233',
-      hasInitialRecharge: true,
-    };
-    localStorage.setItem('vixy_driver_profile', JSON.stringify(demoProfile));
-    onLoginSuccess(demoProfile);
   };
 
   return (
@@ -311,18 +299,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </button>
           </form>
         )}
-
-        {/* Quick Demo Pre-fill Option for testing */}
-        <div className="pt-2 border-t border-zinc-800 text-center">
-          <button
-            type="button"
-            onClick={handleLoadDemoUser}
-            className="text-[11px] text-zinc-400 hover:text-purple-300 font-semibold underline decoration-dotted flex items-center justify-center gap-1 mx-auto"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Cargar Datos de Prueba Rápida (Demo)</span>
-          </button>
-        </div>
 
       </div>
     </div>
