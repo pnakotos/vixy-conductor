@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
 import { 
   DriverProfile, 
   TabType, 
@@ -29,16 +31,17 @@ import { LoginModal } from './components/LoginModal';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
 import { AdminInterconnectionModal } from './components/AdminInterconnectionModal';
 import { UniversityTariffModal } from './components/UniversityTariffModal';
-import { syncDriverProfileToAdmin, syncTripLedgerToAdmin } from './services/adminIntegrationService';
-import { testFirebaseConnection } from './lib/firebase';
-import { syncDriverProfileToFirebase, syncTripToFirebase, syncTransactionToFirebase } from './services/firebaseSyncService';
+import { buildSecureHeaders } from './utils/security';
+import { getDriverAccountState, getRuntimeConfig, RuntimeConfig, syncDriverProfileToAdmin, syncTripLedgerToAdmin, updateDriverProfile } from './services/adminIntegrationService';
 import { loadAppConfig, saveAppConfig } from './config/appConfig';
 
 export default function App() {
+  const [driverSessionToken, setDriverSessionToken] = useState(() => localStorage.getItem('vixy_driver_session_token') || '');
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfig | null>(null);
   const [appConfig, setAppConfig] = useState(() => loadAppConfig());
   const [debugInfoVisible, setDebugInfoVisible] = useState(() => loadAppConfig().debugMode);
 
-  // Core App State (Persisted in LocalStorage / Firebase)
+  // Core App State (Persisted in LocalStorage)
   const [profile, setProfile] = useState<DriverProfile>(() => {
     const saved = localStorage.getItem('vixy_driver_profile');
     if (saved) {
@@ -74,6 +77,7 @@ export default function App() {
   const [activeTrip, setActiveTrip] = useState<TripService | null>(null);
   const [incomingTripOffer, setIncomingTripOffer] = useState<TripService | null>(null);
   const [driverPosition, setDriverPosition] = useState({ lat: 10.4965, lng: -66.8530 }); // Caracas
+  const [locationStatus, setLocationStatus] = useState('Buscando ubicación GPS');
   
   // Modals
   const [isPresentationCardOpen, setIsPresentationCardOpen] = useState(false);
@@ -94,12 +98,7 @@ export default function App() {
     ? `vixy-driver-${profile.cedula}`
     : 'vixy-driver-demo';
 
-  // Boot Firebase connection test & initial sync
   useEffect(() => {
-    testFirebaseConnection();
-    if (profile.cedula && profile.cedula !== 'V-00.000.000') {
-      syncDriverProfileToFirebase(profile);
-    }
     if (appConfig.debugMode) {
       console.info('[Vixy Debug]', {
         appName: appConfig.appName,
@@ -109,12 +108,106 @@ export default function App() {
     }
   }, [appConfig.debugMode, appConfig.appName, appConfig.logoUrl, appConfig.interconnectionKey, profile]);
 
+  useEffect(() => {
+    let nativeWatchId: string | undefined;
+    let browserWatchId: number | undefined;
+    let active = true;
+
+    const updatePosition = (latitude: number, longitude: number) => {
+      if (!active) return;
+      setDriverPosition({ lat: latitude, lng: longitude });
+      setLocationStatus('Ubicación GPS activa');
+    };
+    const handleError = () => {
+      if (active) setLocationStatus('No fue posible obtener la ubicación GPS');
+    };
+    const startTracking = async () => {
+      if (Capacitor.isNativePlatform()) {
+        const permission = await Geolocation.requestPermissions();
+        if (permission.location !== 'granted') return handleError();
+        const position = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+        updatePosition(position.coords.latitude, position.coords.longitude);
+        nativeWatchId = await Geolocation.watchPosition(
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
+          (nextPosition, error) => {
+            if (error || !nextPosition) return handleError();
+            updatePosition(nextPosition.coords.latitude, nextPosition.coords.longitude);
+          },
+        );
+        return;
+      }
+      if (!navigator.geolocation) return handleError();
+      browserWatchId = navigator.geolocation.watchPosition(
+        (position) => updatePosition(position.coords.latitude, position.coords.longitude),
+        handleError,
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
+      );
+    };
+    void startTracking().catch(handleError);
+    return () => {
+      active = false;
+      if (nativeWatchId) void Geolocation.clearWatch({ id: nativeWatchId });
+      if (browserWatchId !== undefined) navigator.geolocation.clearWatch(browserWatchId);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!profile.isActiveOnline || !driverSessionToken) return;
+    const syncTimer = window.setTimeout(() => {
+      void syncDriverProfileToAdmin(profile, driverPosition, driverSessionToken);
+    }, 300);
+    return () => window.clearTimeout(syncTimer);
+  }, [profile, driverPosition, driverSessionToken]);
+
+  useEffect(() => {
+    if (!driverSessionToken) return;
+    let active = true;
+    const refreshAccount = async () => {
+      try {
+        const account = await getDriverAccountState(driverSessionToken);
+        if (!active) return;
+        setProfile((current) => ({
+          ...current,
+          isApproved: account.status === 'activo',
+          isVerifiedByVixy: account.status === 'activo',
+          isActiveOnline: account.status === 'activo' ? account.isOnline : false,
+        }));
+      } catch {
+        // La sincronización visible informará errores de red sin cerrar una sesión local.
+      }
+    };
+    void refreshAccount();
+    const intervalId = window.setInterval(() => void refreshAccount(), 30000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [driverSessionToken]);
+
+  useEffect(() => {
+    if (!driverSessionToken) return;
+    let active = true;
+    const refreshConfig = async () => {
+      try {
+        const config = await getRuntimeConfig(driverSessionToken);
+        if (active) setRuntimeConfig(config);
+      } catch {
+        if (active) setRuntimeConfig(null);
+      }
+    };
+    void refreshConfig();
+    const intervalId = window.setInterval(() => void refreshConfig(), 60000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [driverSessionToken]);
+
   // Auto-enforce "Estado Detenido" if balance drops below -$0.50
   useEffect(() => {
     if (isDetenido && profile.isActiveOnline) {
       const updated = { ...profile, isActiveOnline: false, isSuspendedByBalance: true };
       setProfile(updated);
-      syncDriverProfileToFirebase(updated);
       if (activeTrip) {
         alert('ADVERTENCIA: Tu saldo ha caído por debajo de -$0.50 USD. Estás en Estado Detenido.');
       }
@@ -144,6 +237,15 @@ export default function App() {
       setCurrentTab('wallet');
       return;
     }
+    if (!driverSessionToken) {
+      alert('Inicia sesión con tu cuenta registrada para conectarte.');
+      setIsLoginModalOpen(true);
+      return;
+    }
+    if (!profile.isApproved) {
+      alert('Tu registro está pendiente de aprobación por el administrador de Vixy.');
+      return;
+    }
     if (!profile.hasInitialRecharge) {
       alert('REQUISITO NUEVO USUARIO: Debes realizar una recarga mínima inicial de $5.00 USD para activar recepción de viajes.');
       setCurrentTab('wallet');
@@ -153,8 +255,7 @@ export default function App() {
     const updatedOnline = !profile.isActiveOnline;
     const updatedProfile = { ...profile, isActiveOnline: updatedOnline };
     setProfile(updatedProfile);
-    syncDriverProfileToAdmin(updatedProfile); // Transmit to https://vhixy.site/
-    syncDriverProfileToFirebase(updatedProfile); // Sync to Firebase Firestore
+    void syncDriverProfileToAdmin(updatedProfile, driverPosition, driverSessionToken);
   };
 
   useEffect(() => {
@@ -162,9 +263,9 @@ export default function App() {
 
     const pollCommands = async () => {
       try {
-        const response = await fetch(`${appConfig.adminBaseUrl}/commands/${encodeURIComponent(appId)}`, {
+        const response = await fetch(`${appConfig.adminBaseUrl}/php-api/api/commands/queue.php?appId=${encodeURIComponent(appId)}`, {
           method: 'GET',
-          headers: { Accept: 'application/json' },
+          headers: buildSecureHeaders(driverSessionToken),
           signal: controller.signal,
         });
 
@@ -211,7 +312,7 @@ export default function App() {
       controller.abort();
       window.clearInterval(intervalId);
     };
-  }, [appConfig.adminBaseUrl, appId]);
+  }, [appConfig.adminBaseUrl, appId, driverSessionToken]);
 
   // Accept incoming trip offer
   const handleAcceptTrip = (trip: TripService) => {
@@ -293,10 +394,6 @@ export default function App() {
     // Transmit trip ledger and 10% commission entry to https://vhixy.site/
     syncTripLedgerToAdmin(activeTrip);
 
-    // Sync trip and commission transaction to Firebase Firestore
-    syncTripToFirebase(activeTrip);
-    syncTransactionToFirebase(newTx);
-
     // Open rating modal
     setCompletedTripForRating(activeTrip);
     setIsRatingModalOpen(true);
@@ -309,29 +406,31 @@ export default function App() {
     setCompletedTripForRating(null);
     const updated = { ...profile, totalTrips: profile.totalTrips + 1 };
     setProfile(updated);
-    syncDriverProfileToFirebase(updated);
   };
 
   // Wallet recharge transaction
   const handleAddTransaction = (tx: WalletTransaction) => {
     setTransactions((prev) => [tx, ...prev]);
-    setBalanceUsd((prev) => prev + tx.amountUsd);
-    syncTransactionToFirebase(tx);
+    if (tx.status === 'completed') {
+      setBalanceUsd((prev) => prev + tx.amountUsd);
+    }
 
     // If new user, set initial recharge true
     if (!profile.hasInitialRecharge) {
       const updated = { ...profile, hasInitialRecharge: true };
       setProfile(updated);
-      syncDriverProfileToFirebase(updated);
     }
   };
 
   // Account login/logout switcher
-  const handleLoginSuccess = (newProfile: DriverProfile) => {
+  const handleLoginSuccess = (newProfile: DriverProfile, sessionToken: string) => {
     setProfile(newProfile);
     localStorage.setItem('vixy_driver_profile', JSON.stringify(newProfile));
+    localStorage.setItem('vixy_driver_session_token', sessionToken);
+    setDriverSessionToken(sessionToken);
     setIsLoginModalOpen(false);
     setBalanceUsd(newProfile.hasInitialRecharge ? 10.00 : 0.00);
+    void syncDriverProfileToAdmin(newProfile, driverPosition, sessionToken);
   };
 
   const handleConfigChange = (updates: Partial<typeof appConfig>) => {
@@ -342,6 +441,8 @@ export default function App() {
 
   const handleLogout = () => {
     localStorage.removeItem('vixy_driver_profile');
+    localStorage.removeItem('vixy_driver_session_token');
+    setDriverSessionToken('');
     setProfile(INITIAL_DRIVER_PROFILE);
     setBalanceUsd(0.00);
     setIsLoginModalOpen(true);
@@ -392,6 +493,7 @@ export default function App() {
                 driverPosition={driverPosition}
                 isOnline={profile.isActiveOnline}
                 isDetenido={isDetenido}
+                locationStatus={locationStatus}
                 onSimulateStep={handleSimulateStep}
                 onCenterDriver={() => {}}
               />
@@ -454,6 +556,8 @@ export default function App() {
             profile={profile}
             balance={balanceUsd}
             transactions={transactions}
+            sessionToken={driverSessionToken}
+            enabledGatewayIds={runtimeConfig ? Object.entries(runtimeConfig.paymentGateways).filter(([, enabled]) => enabled).map(([gateway]) => gateway) : []}
             onAddTransaction={handleAddTransaction}
           />
         )}
@@ -464,7 +568,8 @@ export default function App() {
             profile={profile}
             onUpdateProfile={(updated) => {
               setProfile(updated);
-              syncDriverProfileToFirebase(updated);
+              void syncDriverProfileToAdmin(updated, driverPosition, driverSessionToken);
+              if (driverSessionToken) void updateDriverProfile(updated, driverSessionToken);
             }}
             onOpenPresentationCard={() => setIsPresentationCardOpen(true)}
           />
@@ -472,7 +577,7 @@ export default function App() {
 
         {/* TAB 4: SOPORTE AL CONDUCTOR */}
         {currentTab === 'support' && (
-          <SupportView />
+          <SupportView support={runtimeConfig?.support} />
         )}
 
         {/* TAB 5: PREGUNTAS FRECUENTES */}
@@ -534,6 +639,7 @@ export default function App() {
         onClose={() => setIsAdminModalOpen(false)}
         profile={profile}
         appConfig={appConfig}
+        sessionToken={driverSessionToken}
         onConfigChange={handleConfigChange}
       />
 

@@ -24,6 +24,8 @@ interface WalletViewProps {
   profile: DriverProfile;
   balance: number;
   transactions: WalletTransaction[];
+  sessionToken: string;
+  enabledGatewayIds: string[];
   onAddTransaction: (tx: WalletTransaction) => void;
 }
 
@@ -31,6 +33,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
   profile,
   balance,
   transactions,
+  sessionToken,
+  enabledGatewayIds,
   onAddTransaction,
 }) => {
   const [selectedGateway, setSelectedGateway] = useState<PaymentGatewayInfo | null>(null);
@@ -48,6 +52,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
 
   const isDetenido = balance < -0.50;
   const isNewUserNoRecharge = !profile.hasInitialRecharge;
+  const enabledGateways = PAYMENT_GATEWAYS.filter((gateway) => enabledGatewayIds.includes(gateway.id));
 
   const handleCopy = (text: string, fieldLabel: string) => {
     navigator.clipboard.writeText(text);
@@ -94,7 +99,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
-  const handleProcessVerification = (e: React.FormEvent) => {
+  const handleProcessVerification = async (e: React.FormEvent) => {
     e.preventDefault();
     const finalUsd = parseFloat(manualInputUsd);
     const finalVes = parseFloat(manualInputVes);
@@ -109,11 +114,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
       return;
     }
 
+    if (!sessionToken) {
+      alert('Inicia sesión para reportar una recarga.');
+      return;
+    }
+
     setIsSubmitting(true);
-
-    setTimeout(() => {
-      setIsSubmitting(false);
-
+    try {
       const newTx: WalletTransaction = {
         id: `tx-${Date.now().toString().slice(-5)}`,
         date: new Date().toISOString().split('T')[0],
@@ -124,13 +131,13 @@ export const WalletView: React.FC<WalletViewProps> = ({
         bcvRateUsed: OFFICIAL_BCV_RATE,
         method: selectedGateway?.id,
         referenceNumber: referenceNumber.trim(),
-        description: `Recarga aprobada vía ${selectedGateway?.name}`,
-        status: 'completed',
+        description: `Recarga reportada vía ${selectedGateway?.name}`,
+        status: 'pending',
       };
 
+      const result = await submitRechargeToAdmin(newTx, sessionToken);
       onAddTransaction(newTx);
-      submitRechargeToAdmin(newTx, profile.cedula); // Transmit to https://vhixy.site/
-      setSuccessMsg(`¡Recarga de $${finalUsd.toFixed(2)} USD (~${finalVes.toFixed(2)} BS) procesada e ingresada a tu saldo exitosamente!`);
+      setSuccessMsg(result.message);
       
       // Close modal after 2.5s
       setTimeout(() => {
@@ -138,7 +145,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
         setSuccessMsg(null);
       }, 2500);
 
-    }, 1500);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'No se pudo reportar la recarga');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -219,7 +230,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {PAYMENT_GATEWAYS.map((gateway) => (
+          {enabledGateways.map((gateway) => (
             <button
               key={gateway.id}
               onClick={() => handleSelectGateway(gateway)}
@@ -247,6 +258,11 @@ export const WalletView: React.FC<WalletViewProps> = ({
               </div>
             </button>
           ))}
+          {sessionToken && enabledGateways.length === 0 && (
+            <p className="col-span-full border border-amber-800 bg-amber-950/50 p-3 text-xs text-amber-200">
+              No hay métodos de pago activos. El administrador debe habilitarlos en el panel.
+            </p>
+          )}
         </div>
       </div>
 

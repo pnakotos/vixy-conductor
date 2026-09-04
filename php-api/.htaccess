@@ -1,4 +1,5 @@
 RewriteEngine On
+Options -Indexes
 
 # Permite llamar /api/health en lugar de /api/health.php (opcional, cómodo para el frontend)
 RewriteCond %{REQUEST_FILENAME} !-f

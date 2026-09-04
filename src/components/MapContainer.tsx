@@ -8,6 +8,7 @@ interface MapContainerProps {
   driverPosition: { lat: number; lng: number };
   isOnline: boolean;
   isDetenido: boolean;
+  locationStatus: string;
   onSimulateStep?: () => void;
   onCenterDriver?: () => void;
 }
@@ -17,6 +18,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
   driverPosition,
   isOnline,
   isDetenido,
+  locationStatus,
   onSimulateStep,
   onCenterDriver,
 }) => {
@@ -82,7 +84,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
     } else {
       driverMarker.current = L.marker([driverPosition.lat, driverPosition.lng], { icon: driverIcon })
         .addTo(map)
-        .bindPopup('<b>Tú (Conductor Vixy)</b><br>Ubicación GPS activa en Caracas');
+        .bindPopup('<b>Tú (Conductor Vixy)</b><br>Ubicación GPS activa');
     }
 
     if (!activeTrip) {
@@ -160,7 +162,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[calc(100vh-140px)] min-h-[480px] bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
+    <div className="relative w-full h-[clamp(340px,52vh,560px)] bg-zinc-950 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
       
       {/* The Leaflet Map Canvas */}
       <div ref={mapRef} className="w-full h-full z-0 dark-tiles" />
@@ -201,7 +203,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
             <div>
               <div className="font-bold text-emerald-400">En Línea • Buscando Servicios</div>
-              <div className="text-[10px] text-zinc-400">Caracas, Venezuela (Comisión 10%)</div>
+              <div className="text-[10px] text-zinc-400">{locationStatus}</div>
             </div>
           </div>
         ) : (

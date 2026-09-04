@@ -17,6 +17,10 @@ function vixy_json_response(array $payload, int $status = 200): void
 {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Referrer-Policy: no-referrer');
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -29,7 +33,11 @@ function vixy_json_input(): array
         return [];
     }
 
-    $data = json_decode($raw, true);
+    try {
+        $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        vixy_json_error(400, 'invalid_json', 'El cuerpo debe ser JSON válido');
+    }
     return is_array($data) ? $data : [];
 }
 

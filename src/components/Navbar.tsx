@@ -56,10 +56,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="max-w-7xl mx-auto space-y-2">
         
         {/* ROW 1: BRAND LOGO + QUICK ACTION CONTROLS */}
-        <div className="flex items-center justify-between gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           
           {/* Left Brand Logo */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
             <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr ${gradientClass} flex items-center justify-center shadow-md ring-1 ring-white/30 overflow-hidden`}>
               {appConfig?.logoUrl ? (
                 <img src={appConfig.logoUrl} alt={appConfig.appName} className="w-full h-full object-cover" />
@@ -68,9 +68,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </div>
             <div>
-              <div className="flex items-center gap-1">
-                <span className="text-sm sm:text-lg font-extrabold tracking-tight text-white">{appConfig?.appName || 'VIXY'}</span>
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-800/60">
+              <div className="flex items-center gap-1 truncate">
+                <span className="truncate text-sm font-extrabold tracking-tight text-white sm:text-lg">{appConfig?.appName || 'VIXY'}</span>
+                <span className="hidden text-[9px] font-bold uppercase tracking-wider sm:inline sm:text-[10px] px-1 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-800/60">
                   DRIVER
                 </span>
               </div>
@@ -101,6 +101,24 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
+            {onOpenAdminModal && (
+              <button
+                onClick={onOpenAdminModal}
+                title="Estado de conexión con Vhixy"
+                className="p-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-cyan-300 transition-all hover:bg-zinc-800"
+              >
+                <Globe className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            <button
+              onClick={onOpenPresentationCard}
+              title="Ver tarjeta de conductor"
+              className="p-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-purple-300 transition-all hover:bg-zinc-800"
+            >
+              <IdCard className="w-3.5 h-3.5" />
+            </button>
+
             {/* Quick Wallet Balance Button */}
             <button 
               onClick={() => onTabChange('wallet')}
@@ -120,12 +138,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Compact Touch-Friendly Connect Toggle Button */}
             <button
               onClick={onToggleOnline}
-              disabled={isDetenido || !profile.hasInitialRecharge}
               className={`flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-xl font-extrabold text-xs transition-all shadow-md active:scale-95 touch-manipulation shrink-0 ${
                 isDetenido
                   ? 'bg-red-900/50 text-red-300 border border-red-700/60 cursor-not-allowed'
                   : !profile.hasInitialRecharge
-                    ? 'bg-amber-900/50 text-amber-300 border border-amber-700/60 cursor-not-allowed'
+                    ? 'bg-amber-900/50 text-amber-300 border border-amber-700/60'
                     : profile.isActiveOnline
                       ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-900/40 ring-2 ring-emerald-400/40 animate-pulse'
                       : 'bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-700'

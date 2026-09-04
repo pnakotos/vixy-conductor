@@ -13,13 +13,13 @@ $input = vixy_json_input();
 
 $tripId = vixy_clean_string($input['id'] ?? '', 60);
 $fareUsd = (float) ($input['fareUsd'] ?? 0);
-$commissionUsd = (float) ($input['commissionFeeUsd'] ?? 0);
-$driverNetUsd = (float) ($input['driverNetEarningsUsd'] ?? max(0, $fareUsd - $commissionUsd));
+$commissionUsd = round($fareUsd * 0.10, 2);
+$driverNetUsd = round($fareUsd - $commissionUsd, 2);
 $paymentMethod = vixy_clean_string($input['paymentMethod'] ?? '', 40);
 $status = vixy_clean_string($input['status'] ?? 'completed', 30);
 
-if ($tripId === '' || $fareUsd <= 0) {
-    vixy_json_error(422, 'validation_error', 'id y fareUsd (> 0) son obligatorios');
+if ($tripId === '' || !is_finite($fareUsd) || $fareUsd <= 0 || $fareUsd > 100000) {
+    vixy_json_error(422, 'validation_error', 'id y fareUsd válido son obligatorios');
 }
 
 $allowedStatuses = ['offered', 'accepted', 'en_camino_pasajero', 'en_punto_recogida', 'en_trayecto_destino', 'completed', 'cancelled'];

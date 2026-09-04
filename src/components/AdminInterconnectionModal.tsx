@@ -5,16 +5,13 @@ import {
   ShieldCheck, 
   RefreshCw, 
   CheckCircle2, 
-  Key, 
   X, 
   Activity, 
   Database, 
   Zap, 
   ExternalLink,
   ArrowRight,
-  Lock,
-  Copy,
-  Check
+  Lock
 } from 'lucide-react';
 import { DriverProfile } from '../types';
 import type { AppConfig } from '../config/appConfig';
@@ -31,6 +28,7 @@ interface AdminInterconnectionModalProps {
   onClose: () => void;
   profile: DriverProfile;
   appConfig?: AppConfig;
+  sessionToken?: string;
   onConfigChange?: (updates: Partial<AppConfig>) => void;
 }
 
@@ -39,24 +37,21 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
   onClose,
   profile,
   appConfig,
+  sessionToken,
   onConfigChange,
 }) => {
   const [serverStatus, setServerStatus] = useState<AdminServerStatus | null>(null);
   const [isPinging, setIsPinging] = useState(false);
-  const [apiKey, setApiKey] = useState(appConfig?.interconnectionKey || (import.meta as any).env?.VITE_INTERCONNECTION_KEY || '');
   const [appName, setAppName] = useState(appConfig?.appName || 'Vixy Driver');
   const [appSubtitle, setAppSubtitle] = useState(appConfig?.appSubtitle || 'Servicios y movilidad en Venezuela');
   const [logoUrl, setLogoUrl] = useState(appConfig?.logoUrl || '/images/vixy-brand.svg');
   const [debugMode, setDebugMode] = useState(appConfig?.debugMode ?? false);
-  const [showKey, setShowKey] = useState(false);
-  const [copiedKey, setCopiedKey] = useState(false);
   const [logs, setLogs] = useState<AdminSyncLog[]>([]);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [syncSuccessMessage, setSyncSuccessMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setApiKey(appConfig?.interconnectionKey || (import.meta as any).env?.VITE_INTERCONNECTION_KEY || '');
       setAppName(appConfig?.appName || 'Vixy Driver');
       setAppSubtitle(appConfig?.appSubtitle || 'Servicios y movilidad en Venezuela');
       setLogoUrl(appConfig?.logoUrl || '/images/vixy-brand.svg');
@@ -70,7 +65,7 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
 
   const handlePing = async () => {
     setIsPinging(true);
-    const status = await testAdminConnection(apiKey);
+    const status = await testAdminConnection();
     setServerStatus(status);
     setLogs(getSyncLogs());
     setIsPinging(false);
@@ -80,22 +75,16 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
     setIsManualSyncing(true);
     setSyncSuccessMessage(null);
     
-    await testAdminConnection(apiKey);
-    const res = await syncDriverProfileToAdmin(profile);
+    await testAdminConnection();
+    const res = await syncDriverProfileToAdmin(profile, undefined, sessionToken);
     
     setLogs(getSyncLogs());
     setIsManualSyncing(false);
-    setSyncSuccessMessage('¡Sincronización completa realizada con exito hacia https://vhixy.site/!');
+    setSyncSuccessMessage(res.success ? 'Sincronización completada con Vhixy.' : res.message);
 
     setTimeout(() => {
       setSyncSuccessMessage(null);
     }, 4000);
-  };
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
   };
 
   const handleSaveConfig = () => {
@@ -104,7 +93,6 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
       appSubtitle,
       logoUrl,
       debugMode,
-      interconnectionKey: apiKey,
     });
   };
 
@@ -165,7 +153,9 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
                   </a>
                 </div>
                 <p className="text-xs text-zinc-300">
-                  Estado: <span className="font-extrabold text-emerald-400">Conectado y Operativo</span> {serverStatus ? `(${serverStatus.pingMs} ms - v2.4.0)` : ''}
+                  Estado: <span className={`font-extrabold ${serverStatus?.isConnected ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {serverStatus ? (serverStatus.isConnected ? 'Conectado y operativo' : 'API no disponible') : 'Verificando conexión'}
+                  </span> {serverStatus ? `(${serverStatus.pingMs} ms - ${serverStatus.serverVersion})` : ''}
                 </p>
               </div>
 
@@ -237,17 +227,6 @@ export const AdminInterconnectionModal: React.FC<AdminInterconnectionModalProps>
               <input type="checkbox" checked={debugMode} onChange={(e) => setDebugMode(e.target.checked)} className="h-4 w-4 rounded border-zinc-700 bg-zinc-900" />
             </label>
 
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5">
-              <div className="flex items-center gap-2">
-                <Key className="w-4 h-4 text-purple-400" />
-                <span className="text-[11px] font-bold text-zinc-300">Clave de interconexión</span>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={(e) => setApiKey(e.target.value)} className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs text-white" />
-                <button onClick={() => setShowKey((prev) => !prev)} className="rounded-lg border border-zinc-700 px-2.5 py-2 text-[11px] text-zinc-300">{showKey ? 'Ocultar' : 'Mostrar'}</button>
-                <button onClick={() => copyToClipboard(apiKey)} className="rounded-lg border border-zinc-700 px-2.5 py-2 text-[11px] text-zinc-300">{copiedKey ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}</button>
-              </div>
-            </div>
           </div>
 
           {/* Interconnection Security Badge (Token configuration hidden from driver interface) */}

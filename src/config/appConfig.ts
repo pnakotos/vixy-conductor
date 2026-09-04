@@ -5,6 +5,9 @@ export interface AppConfig {
   debugMode: boolean;
   interconnectionKey: string;
   adminBaseUrl: string;
+  mapsApiKey: string;
+  paymentGatewayKey: string;
+  paymentGatewaySecret: string;
 }
 
 const STORAGE_KEY = 'vixy_app_config';
@@ -16,6 +19,9 @@ const DEFAULT_CONFIG: AppConfig = {
   debugMode: false,
   interconnectionKey: '',
   adminBaseUrl: 'https://www.vhixy.site',
+  mapsApiKey: '',
+  paymentGatewayKey: '',
+  paymentGatewaySecret: '',
 };
 
 function resolveAdminBaseUrl(value?: string): string {
@@ -44,6 +50,12 @@ function readEnvValue(key: string): string | undefined {
 }
 
 export function loadAppConfig(): AppConfig {
+  const envAdminBaseUrl = resolveAdminBaseUrl(readEnvValue('VITE_ADMIN_BASE_URL'));
+  const envInterconnectionKey = readEnvValue('VITE_INTERCONNECTION_KEY') || DEFAULT_CONFIG.interconnectionKey;
+  const envMapsApiKey = readEnvValue('VITE_MAPS_API_KEY') || readEnvValue('VITE_GOOGLE_MAPS_API_KEY') || DEFAULT_CONFIG.mapsApiKey;
+  const envPaymentGatewayKey = readEnvValue('VITE_PAYMENT_GATEWAY_KEY') || readEnvValue('VITE_PAGO_MOVIL_GATEWAY_KEY') || DEFAULT_CONFIG.paymentGatewayKey;
+  const envPaymentGatewaySecret = readEnvValue('VITE_PAYMENT_GATEWAY_SECRET') || DEFAULT_CONFIG.paymentGatewaySecret;
+
   if (typeof window === 'undefined') {
     return {
       ...DEFAULT_CONFIG,
@@ -51,8 +63,11 @@ export function loadAppConfig(): AppConfig {
       appSubtitle: readEnvValue('VITE_APP_SUBTITLE') || DEFAULT_CONFIG.appSubtitle,
       logoUrl: readEnvValue('VITE_APP_LOGO_URL') || DEFAULT_CONFIG.logoUrl,
       debugMode: readEnvValue('VITE_DEBUG_MODE') === 'true' || DEFAULT_CONFIG.debugMode,
-      interconnectionKey: readEnvValue('VITE_INTERCONNECTION_KEY') || DEFAULT_CONFIG.interconnectionKey,
-      adminBaseUrl: resolveAdminBaseUrl(readEnvValue('VITE_ADMIN_BASE_URL')),
+      interconnectionKey: envInterconnectionKey,
+      adminBaseUrl: envAdminBaseUrl,
+      mapsApiKey: envMapsApiKey,
+      paymentGatewayKey: envPaymentGatewayKey,
+      paymentGatewaySecret: envPaymentGatewaySecret,
     };
   }
 
@@ -67,8 +82,11 @@ export function loadAppConfig(): AppConfig {
         appSubtitle: parsed.appSubtitle || readEnvValue('VITE_APP_SUBTITLE') || DEFAULT_CONFIG.appSubtitle,
         logoUrl: parsed.logoUrl || readEnvValue('VITE_APP_LOGO_URL') || DEFAULT_CONFIG.logoUrl,
         debugMode: parsed.debugMode ?? (readEnvValue('VITE_DEBUG_MODE') === 'true' || DEFAULT_CONFIG.debugMode),
-        interconnectionKey: parsed.interconnectionKey || readEnvValue('VITE_INTERCONNECTION_KEY') || DEFAULT_CONFIG.interconnectionKey,
+        interconnectionKey: parsed.interconnectionKey || envInterconnectionKey,
         adminBaseUrl: resolveAdminBaseUrl(parsed.adminBaseUrl || readEnvValue('VITE_ADMIN_BASE_URL')),
+        mapsApiKey: parsed.mapsApiKey || envMapsApiKey,
+        paymentGatewayKey: parsed.paymentGatewayKey || envPaymentGatewayKey,
+        paymentGatewaySecret: parsed.paymentGatewaySecret || envPaymentGatewaySecret,
       };
     }
   } catch {
@@ -81,15 +99,19 @@ export function loadAppConfig(): AppConfig {
     appSubtitle: readEnvValue('VITE_APP_SUBTITLE') || DEFAULT_CONFIG.appSubtitle,
     logoUrl: readEnvValue('VITE_APP_LOGO_URL') || DEFAULT_CONFIG.logoUrl,
     debugMode: readEnvValue('VITE_DEBUG_MODE') === 'true' || DEFAULT_CONFIG.debugMode,
-    interconnectionKey: readEnvValue('VITE_INTERCONNECTION_KEY') || DEFAULT_CONFIG.interconnectionKey,
-    adminBaseUrl: resolveAdminBaseUrl(readEnvValue('VITE_ADMIN_BASE_URL')),
+    interconnectionKey: envInterconnectionKey,
+    adminBaseUrl: envAdminBaseUrl,
+    mapsApiKey: envMapsApiKey,
+    paymentGatewayKey: envPaymentGatewayKey,
+    paymentGatewaySecret: envPaymentGatewaySecret,
   };
 }
 
 export function saveAppConfig(config: Partial<AppConfig>): AppConfig {
+  const { adminBaseUrl: _adminBaseUrl, interconnectionKey: _interconnectionKey, ...safeConfig } = config;
   const nextConfig = {
     ...loadAppConfig(),
-    ...config,
+    ...safeConfig,
   };
 
   if (typeof window !== 'undefined') {

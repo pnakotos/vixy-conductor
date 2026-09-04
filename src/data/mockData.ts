@@ -139,8 +139,15 @@ export function createNewDriverProfile(data: {
     city: data.city || 'Caracas, Distrito Capital',
     servicesOffered: data.servicesOffered.length > 0 ? data.servicesOffered : ['taxi'],
     hasInitialRecharge: false,
+    isApproved: false,
+    isVerifiedByVixy: false,
     rating: 5.0,
     totalTrips: 0,
+    documents: INITIAL_DRIVER_PROFILE.documents.map((document) => ({
+      ...document,
+      status: 'pending',
+      notes: 'Pendiente de revisión por el administrador de Vixy.',
+    })),
     vehicles: {
       moto: {
         type: 'moto',

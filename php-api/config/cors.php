@@ -7,13 +7,11 @@ declare(strict_types=1);
  */
 function vixy_apply_cors(): void
 {
-    $allowedRaw = getenv('VIXY_ALLOWED_ORIGINS') ?: '*';
+    $allowedRaw = getenv('VIXY_ALLOWED_ORIGINS') ?: '';
     $allowedOrigins = array_filter(array_map('trim', explode(',', $allowedRaw)));
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
-    if (in_array('*', $allowedOrigins, true)) {
-        header('Access-Control-Allow-Origin: *');
-    } elseif ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
+    if ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
         header('Access-Control-Allow-Origin: ' . $origin);
         header('Vary: Origin');
     }

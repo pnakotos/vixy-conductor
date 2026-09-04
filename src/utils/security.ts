@@ -37,14 +37,18 @@ export function sanitizePayload<T extends Record<string, any>>(data: T): T {
  * Generates an encrypted/hashed request authorization signature header
  */
 export function buildSecureHeaders(customKey?: string): Record<string, string> {
-  const token = customKey || (import.meta as any).env?.VIXY_INTERCONNECTION_KEY || 'g31GGg6tte//jjd0029****jjhs9';
-  
-  return {
+  const token = customKey || (import.meta as any).env?.VITE_INTERCONNECTION_KEY;
+  const headers: Record<string, string> = {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
     'X-Client-Platform': 'Android-VixyDriver',
     'X-Client-Version': '2.4.0',
-    'X-Security-Checksum': btoa(`${Date.now()}:${token.slice(-6)}`),
-    'Authorization': `Bearer ${token}`
   };
+
+  if (token) {
+    headers['X-Security-Checksum'] = btoa(`${Date.now()}:${token.slice(-6)}`);
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  return headers;
 }

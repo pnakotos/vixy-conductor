@@ -119,6 +119,45 @@ export async function updateDriverProfile(profile: DriverProfile, sessionToken: 
   await readApiResponse(response);
 }
 
+// Subir documento de imagen (cédula, licencia, etc.)
+export async function uploadDriverDocument(
+  sessionToken: string,
+  docType: 'cedula' | 'licencia' | 'certificado_medico' | 'rcv' | 'foto_vehiculo',
+  file: File
+): Promise<{ file_url: string; folder_path: string }> {
+  const formData = new FormData();
+  formData.append('doc_type', docType);
+  formData.append('file', file);
+
+  const headers = buildSecureHeaders(sessionToken);
+  // Remover Content-Type para que el navegador lo establezca con boundary
+  delete headers['Content-Type'];
+
+  const response = await fetch(`${API_BASE_URL}/drivers/upload_document.php`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  const payload = await readApiResponse(response);
+  return { file_url: payload.file_url, folder_path: payload.folder_path };
+}
+
+// Consultar documentos de un conductor
+export async function getDriverDocuments(
+  sessionToken: string,
+  driverId?: string
+): Promise<Record<string, { exists: boolean; url: string | null; label: string }>> {
+  const url = driverId 
+    ? `${API_BASE_URL}/drivers/get_documents.php?driver_id=${driverId}`
+    : `${API_BASE_URL}/drivers/get_documents.php`;
+    
+  const response = await fetch(url, {
+    headers: buildSecureHeaders(sessionToken),
+  });
+  const payload = await readApiResponse(response);
+  return payload.documents;
+}
+
 export interface AdminSyncLog {
   id: string;
   timestamp: string;

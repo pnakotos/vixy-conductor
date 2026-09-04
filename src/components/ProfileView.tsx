@@ -50,6 +50,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
       updatedServices = profile.servicesOffered.filter((s) => s !== service);
     } else {
+      if (service === 'moto') {
+        const license = profile.documents.find((document) => document.id === 'doc-licencia');
+        if (license?.status !== 'approved' || !license.degree?.includes('2da')) {
+          alert('Para habilitar Vixy Moto debes tener una licencia INTT de 2da Grado aprobada por el administrador.');
+          return;
+        }
+      }
       updatedServices = [...profile.servicesOffered, service];
     }
 
@@ -68,10 +75,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       if (doc.id === selectedDocForUpload.id) {
         return {
           ...doc,
-          status: 'approved' as const, // Instant simulated approval
+          status: 'pending' as const,
           documentNumber: docNumberInput || doc.documentNumber,
           degree: selectedDocForUpload.id === 'doc-licencia' ? degreeInput : doc.degree,
-          notes: 'Documento verificado y actualizado.',
+          notes: 'Documento recibido, pendiente de revisión por el administrador.',
         };
       }
       return doc;
@@ -130,9 +137,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex-1 text-center md:text-left space-y-1">
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
               <h2 className="text-2xl font-black text-white">{profile.fullName}</h2>
-              <span className="flex items-center gap-1 bg-emerald-950 text-emerald-300 border border-emerald-800 px-2.5 py-0.5 rounded-full text-xs font-bold">
+              <span className={`flex items-center gap-1 border px-2.5 py-0.5 rounded-full text-xs font-bold ${profile.isApproved ? 'border-emerald-800 bg-emerald-950 text-emerald-300' : 'border-amber-800 bg-amber-950 text-amber-300'}`}>
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Conductor Verificado INTT</span>
+                <span>{profile.isApproved ? 'Conductor Verificado INTT' : 'Registro Pendiente de Aprobación'}</span>
               </span>
             </div>
 
