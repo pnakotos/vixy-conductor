@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { DriverProfile } from '../types';
 import { createNewDriverProfile } from '../data/mockData';
-import { syncDriverProfileToFirebase } from '../services/firebaseSyncService';
-import { UserCheck, ShieldCheck, LogIn, Lock, Bike, Car, Package, UserPlus } from 'lucide-react';
+import { loginDriverAccount, registerDriverAccount, setDriverPassword, VixyApiError, DriverSessionResponse } from '../services/adminIntegrationService';
+import { UserCheck, ShieldCheck, LogIn, Lock, Bike, Car, Package, UserPlus, KeyRound } from 'lucide-react';
 
 interface LoginModalProps {
   isOpen: boolean;
-  onLoginSuccess: (profile: DriverProfile) => void;
+  onLoginSuccess: (profile: DriverProfile, sessionToken: string) => void;
   onClose: () => void;
 }
 
@@ -15,12 +15,17 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   onLoginSuccess,
   onClose,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('register');
+  const [mode, setMode] = useState<'login' | 'register' | 'setPassword'>('register');
   const [isLoading, setIsLoading] = useState(false);
   
   // Login State
   const [cedulaInput, setCedulaInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+
+  // Set-Password State (cuentas creadas sin clave)
+  const [spPhone, setSpPhone] = useState('');
+  const [spPassword, setSpPassword] = useState('');
+  const [spInfo, setSpInfo] = useState('');
 
   // Register State
   const [regName, setRegName] = useState('');
@@ -37,6 +42,30 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   if (!isOpen) return null;
 
+  const completeLogin = (session: DriverSessionResponse, fallbackCedula: string) => {
+    const serviceMap = { mototaxi: 'moto', taxi: 'taxi', delivery: 'delivery' } as const;
+    const services = (session.driver.services || ['taxi'])
+      .map((service) => serviceMap[service as keyof typeof serviceMap])
+      .filter((service): service is 'moto' | 'taxi' | 'delivery' => Boolean(service));
+    const loggedProfile = createNewDriverProfile({
+      fullName: session.driver.name || 'Conductor Vixy',
+      cedula: session.driver.cedula || fallbackCedula,
+      phone: session.driver.phone || '',
+      email: session.driver.email || '',
+      plateNumber: session.driver.plate || '',
+      servicesOffered: services,
+    });
+    loggedProfile.id = session.driver.id;
+    loggedProfile.isApproved = session.driver.approved;
+    loggedProfile.isVerifiedByVixy = session.driver.approved;
+    onLoginSuccess(loggedProfile, session.token);
+  };
+
+  const formatCedula = (raw: string) =>
+    raw.toUpperCase().startsWith('V-') || raw.toUpperCase().startsWith('E-')
+      ? raw.toUpperCase()
+      : `V-${raw.trim()}`;
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cedulaInput) {
@@ -46,38 +75,43 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
     setIsLoading(true);
 
-    const formattedCedula = cedulaInput.toUpperCase().startsWith('V-') || cedulaInput.toUpperCase().startsWith('E-')
-      ? cedulaInput.toUpperCase()
-      : `V-${cedulaInput.trim()}`;
+    const formattedCedula = formatCedula(cedulaInput);
 
-    // Check localStorage saved profile or create session
-    const saved = localStorage.getItem('vixy_driver_profile');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as DriverProfile;
-        if (parsed.cedula.replace(/\D/g, '') === formattedCedula.replace(/\D/g, '')) {
-          onLoginSuccess(parsed);
-          setIsLoading(false);
-          return;
-        }
-      } catch (err) {
-        console.error('Error parsing stored profile:', err);
+    try {
+      const session = await loginDriverAccount(formattedCedula, passwordInput);
+      completeLogin(session, formattedCedula);
+    } catch (error) {
+      if (error instanceof VixyApiError && error.code === 'password_not_set') {
+        setSpInfo(error.message);
+        setSpPassword(formattedCedula);
+        setMode('setPassword');
+      } else {
+        alert(error instanceof Error ? error.message : 'No se pudo iniciar sesión');
       }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!spPhone || !spPassword) {
+      alert('Ingresa tu teléfono registrado y la nueva clave.');
+      return;
     }
 
-    // Fallback: Create or retrieve profile for this Cédula
-    const loggedProfile = createNewDriverProfile({
-      fullName: 'Conductor Registrado',
-      cedula: formattedCedula,
-      phone: '+58 412-0000000',
-      plateNumber: 'AB1C23D',
-      servicesOffered: ['moto', 'taxi', 'delivery'],
-    });
+    setIsLoading(true);
+    const formattedCedula = formatCedula(cedulaInput);
 
-    await syncDriverProfileToFirebase(loggedProfile);
-    localStorage.setItem('vixy_driver_profile', JSON.stringify(loggedProfile));
-    onLoginSuccess(loggedProfile);
-    setIsLoading(false);
+    try {
+      const session = await setDriverPassword(formattedCedula, spPhone, spPassword);
+      alert('Clave creada con éxito. Ya puedes usarla para iniciar sesión.');
+      completeLogin(session, formattedCedula);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'No se pudo crear la clave');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -105,12 +139,26 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       servicesOffered: services.length > 0 ? services : ['taxi'],
     });
 
-    // Sync to Firestore & persist locally
-    await syncDriverProfileToFirebase(newProfile);
-    localStorage.setItem('vixy_driver_profile', JSON.stringify(newProfile));
-    
-    setIsLoading(false);
-    onLoginSuccess(newProfile);
+    try {
+      const session = await registerDriverAccount({
+        fullName: newProfile.fullName,
+        cedula: newProfile.cedula,
+        phone: newProfile.phone,
+        email: newProfile.email,
+        password: regPassword,
+        plate: newProfile.plateNumber,
+        services: newProfile.servicesOffered,
+      });
+      newProfile.id = session.driver.id;
+      newProfile.isApproved = false;
+      newProfile.isVerifiedByVixy = false;
+      onLoginSuccess(newProfile, session.token);
+      alert('Registro recibido. El administrador debe aprobar tu cuenta antes de conectarte.');
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'No se pudo completar el registro');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -124,7 +172,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </div>
           <h3 className="text-xl font-black text-white">Vixy Driver Venezuela</h3>
           <p className="text-xs text-zinc-400">
-            {mode === 'login' ? 'Acceso para Conductores Registrados' : 'Registro Oficial de Conductor Vixy (Legal INTT)'}
+            {mode === 'login'
+              ? 'Acceso para Conductores Registrados'
+              : mode === 'setPassword'
+                ? 'Crea la clave de tu cuenta'
+                : 'Registro Oficial de Conductor Vixy (Legal INTT)'}
           </p>
         </div>
 
@@ -184,6 +236,72 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             >
               <LogIn className="w-4 h-4" />
               <span>{isLoading ? 'Verificando...' : 'Ingresar a Vixy Driver'}</span>
+            </button>
+          </form>
+        )}
+
+        {/* Form Mode 3: Set Password (cuenta sin clave) */}
+        {mode === 'setPassword' && (
+          <form onSubmit={handleSetPasswordSubmit} className="space-y-4 text-xs">
+            <div className="bg-amber-950/60 border border-amber-700/60 p-3 rounded-xl text-[11px] text-amber-200 space-y-1">
+              <strong className="text-amber-300 flex items-center gap-1.5"><KeyRound className="w-3.5 h-3.5" /> Tu cuenta aún no tiene clave</strong>
+              <p className="text-zinc-300">
+                {spInfo || 'Tu registro fue creado sin contraseña.'} Confirma tu teléfono registrado y crea tu clave.
+                Puedes usar tu número de cédula como clave.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold text-zinc-300">Cédula de Identidad:</label>
+              <input
+                type="text"
+                required
+                value={cedulaInput}
+                onChange={(e) => setCedulaInput(e.target.value)}
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold text-zinc-300">Teléfono registrado:</label>
+              <input
+                type="text"
+                required
+                value={spPhone}
+                onChange={(e) => setSpPhone(e.target.value)}
+                placeholder="Ej: 04129988776"
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold text-zinc-300">Nueva clave (mínimo 6 caracteres):</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={spPassword}
+                onChange={(e) => setSpPassword(e.target.value)}
+                placeholder="Puedes usar tu cédula"
+                className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-extrabold py-3 rounded-xl text-xs shadow-lg shadow-amber-950 flex items-center justify-center gap-2 active:scale-95 transition-all"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>{isLoading ? 'Creando clave...' : 'Crear mi clave e ingresar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMode('login')}
+              className="w-full text-zinc-400 hover:text-white font-bold text-[11px] py-1 transition-colors"
+            >
+              ← Volver a Iniciar Sesión
             </button>
           </form>
         )}

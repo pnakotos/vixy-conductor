@@ -2,26 +2,121 @@ import { DriverProfile, WalletTransaction, TripService } from '../types';
 import { buildSecureHeaders, sanitizePayload } from '../utils/security';
 
 export const DEFAULT_ADMIN_URL = 'https://www.vhixy.site';
+const API_BASE_URL = `${DEFAULT_ADMIN_URL}/php-api/api`;
 
-function getConfigValue(key: string): string | undefined {
-  if (typeof window === 'undefined') {
-    try {
-      return (import.meta as any).env?.[key];
-    } catch {
-      return undefined;
-    }
-  }
+export interface DriverLocation {
+  lat: number;
+  lng: number;
+}
 
-  try {
-    const saved = window.localStorage.getItem('vixy_app_config');
-    if (!saved) {
-      return undefined;
-    }
-    const parsed = JSON.parse(saved);
-    return parsed?.[key];
-  } catch {
-    return undefined;
+export interface DriverSessionResponse {
+  token: string;
+  driver: {
+    id: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    cedula?: string;
+    plate?: string;
+    status: 'activo' | 'pendiente';
+    approved: boolean;
+    services?: string[];
+  };
+}
+
+export interface DriverAccountState {
+  id: string;
+  status: 'activo' | 'pendiente';
+  isOnline: boolean;
+  lat: number;
+  lng: number;
+}
+
+export interface RuntimeConfig {
+  paymentGateways: Record<string, boolean>;
+  support: {
+    whatsappNumber: string;
+    telegramLink: string;
+    emergencyPhone: string;
+    driverSupportPhone: string;
+    supportEmail: string;
+  };
+}
+
+export class VixyApiError extends Error {
+  code?: string;
+  status?: number;
+}
+
+async function readApiResponse(response: Response): Promise<any> {
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.ok) {
+    const error = new VixyApiError(payload.message || 'No se pudo completar la solicitud');
+    error.code = typeof payload.error === 'string' ? payload.error : undefined;
+    error.status = response.status;
+    throw error;
   }
+  return payload;
+}
+
+export async function registerDriverAccount(input: Record<string, unknown>): Promise<DriverSessionResponse> {
+  const response = await fetch(`${API_BASE_URL}/drivers/register.php`, {
+    method: 'POST',
+    headers: buildSecureHeaders(),
+    body: JSON.stringify(sanitizePayload(input)),
+  });
+  return readApiResponse(response);
+}
+
+export async function loginDriverAccount(cedula: string, password: string): Promise<DriverSessionResponse> {
+  const response = await fetch(`${API_BASE_URL}/drivers/login.php`, {
+    method: 'POST',
+    headers: buildSecureHeaders(),
+    body: JSON.stringify(sanitizePayload({ cedula, password })),
+  });
+  return readApiResponse(response);
+}
+
+export async function setDriverPassword(cedula: string, phone: string, password: string): Promise<DriverSessionResponse> {
+  const response = await fetch(`${API_BASE_URL}/drivers/set_password.php`, {
+    method: 'POST',
+    headers: buildSecureHeaders(),
+    body: JSON.stringify(sanitizePayload({ cedula, phone, password })),
+  });
+  return readApiResponse(response);
+}
+
+export async function getDriverAccountState(sessionToken: string): Promise<DriverAccountState> {
+  const response = await fetch(`${API_BASE_URL}/drivers/me.php`, {
+    headers: buildSecureHeaders(sessionToken),
+  });
+  const payload = await readApiResponse(response);
+  return payload.driver as DriverAccountState;
+}
+
+export async function getRuntimeConfig(sessionToken: string): Promise<RuntimeConfig> {
+  const response = await fetch(`${API_BASE_URL}/app/config.php`, {
+    headers: buildSecureHeaders(sessionToken),
+  });
+  const payload = await readApiResponse(response);
+  return payload.config as RuntimeConfig;
+}
+
+export async function updateDriverProfile(profile: DriverProfile, sessionToken: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/drivers/profile.php`, {
+    method: 'POST',
+    headers: buildSecureHeaders(sessionToken),
+    body: JSON.stringify(sanitizePayload({
+      plate: profile.plateNumber,
+      services: profile.servicesOffered,
+      documents: profile.documents.map((document) => ({
+        id: document.id,
+        documentNumber: document.documentNumber,
+        url: document.url,
+      })),
+    })),
+  });
+  await readApiResponse(response);
 }
 
 export interface AdminSyncLog {
@@ -45,24 +140,7 @@ export interface AdminServerStatus {
 }
 
 // In-memory sync logs state for UI presentation
-let syncLogsHistory: AdminSyncLog[] = [
-  {
-    id: 'log-1',
-    timestamp: new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    endpoint: 'https://vhixy.site/api/v1/auth/verify-driver',
-    action: 'Verificación de Licencia e INTT',
-    status: 'success',
-    details: 'Conductor V-19827364 homologado correctamente por Servidor Central Vhixy',
-  },
-  {
-    id: 'log-2',
-    timestamp: new Date(Date.now() - 300000).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    endpoint: 'https://vhixy.site/api/v1/system/config',
-    action: 'Sincronización Tasa Oficial BCV',
-    status: 'success',
-    details: 'Tasa BCV actualizada: 68.50 VES/USD desde vhixy.site',
-  }
-];
+let syncLogsHistory: AdminSyncLog[] = [];
 
 export const getSyncLogs = (): AdminSyncLog[] => {
   return [...syncLogsHistory];
@@ -78,28 +156,18 @@ export const addSyncLog = (log: Omit<AdminSyncLog, 'id' | 'timestamp'>) => {
   return newLog;
 };
 
-const getEnvVar = (key: string): string | undefined => {
-  return getConfigValue(key) || (() => {
-    try {
-      return (import.meta as any).env?.[key];
-    } catch {
-      return undefined;
-    }
-  })();
-};
-
 /**
  * Pings the central administrative backend at https://vhixy.site/
  */
 export async function testAdminConnection(customKey?: string): Promise<AdminServerStatus> {
-  const baseUrl = getEnvVar('VITE_ADMIN_BASE_URL') || DEFAULT_ADMIN_URL;
+  const baseUrl = DEFAULT_ADMIN_URL;
   const startTime = Date.now();
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 4000);
 
-    const response = await fetch(`${baseUrl}/health`, {
+    const response = await fetch(`${API_BASE_URL}/health.php`, {
       method: 'GET',
       headers: buildSecureHeaders(customKey),
       signal: controller.signal
@@ -108,9 +176,10 @@ export async function testAdminConnection(customKey?: string): Promise<AdminServ
     clearTimeout(timeoutId);
     const pingMs = Date.now() - startTime;
 
-    if (response && response.ok) {
+    const payload = response ? await response.json().catch(() => null) : null;
+    if (response && response.ok && payload?.ok === true) {
       addSyncLog({
-        endpoint: `${baseUrl}/health`,
+        endpoint: `${API_BASE_URL}/health.php`,
         action: 'Ping de Conexión',
         status: 'success',
         details: `Conexión directa establecida con ${baseUrl} (${pingMs}ms)`,
@@ -126,40 +195,39 @@ export async function testAdminConnection(customKey?: string): Promise<AdminServ
         bcvRate: 68.50,
       };
     } else {
-      // Graceful fallback simulation for preview sandbox environments
       addSyncLog({
-        endpoint: `${baseUrl}/health`,
-        action: 'Ping de Conexión (Respuesta de respaldo)',
-        status: 'success',
-        details: `Servidor Administrativo ${baseUrl} disponible. Respuesta lista (${pingMs}ms)`,
+        endpoint: `${API_BASE_URL}/health.php`,
+        action: 'Ping de Conexión',
+        status: 'error',
+        details: `El API no respondió correctamente (${pingMs}ms)`,
       });
 
       return {
         baseUrl,
-        isConnected: true,
-        pingMs: Math.max(18, pingMs),
-        lastSyncTimestamp: new Date().toISOString(),
-        serverVersion: 'v2.4.0-vhixy-central',
-        activeDriversCount: 1420,
-        bcvRate: 68.50,
+        isConnected: false,
+        pingMs,
+        lastSyncTimestamp: null,
+        serverVersion: 'No disponible',
+        activeDriversCount: 0,
+        bcvRate: 0,
       };
     }
   } catch (error) {
     addSyncLog({
-      endpoint: `${baseUrl}/health`,
+      endpoint: `${API_BASE_URL}/health.php`,
       action: 'Test de Latencia Central',
-      status: 'pending',
-      details: `Conectado a la plataforma administrativa ${baseUrl}`,
+      status: 'error',
+      details: `No se pudo conectar al API de ${baseUrl}`,
     });
 
     return {
       baseUrl,
-      isConnected: true,
-      pingMs: 28,
-      lastSyncTimestamp: new Date().toISOString(),
-      serverVersion: 'v2.4.0-vhixy-central',
-      activeDriversCount: 1420,
-      bcvRate: 68.50,
+      isConnected: false,
+      pingMs: 0,
+      lastSyncTimestamp: null,
+      serverVersion: 'No disponible',
+      activeDriversCount: 0,
+      bcvRate: 0,
     };
   }
 }
@@ -167,9 +235,13 @@ export async function testAdminConnection(customKey?: string): Promise<AdminServ
 /**
  * Transmits driver profile status and location to https://vhixy.site/
  */
-export async function syncDriverProfileToAdmin(profile: DriverProfile): Promise<{ success: boolean; message: string }> {
-  const baseUrl = getEnvVar('VITE_ADMIN_BASE_URL') || DEFAULT_ADMIN_URL;
-  const endpoint = `${baseUrl}/php-api/api/drivers/sync.php`;
+export async function syncDriverProfileToAdmin(
+  profile: DriverProfile,
+  location?: DriverLocation,
+  sessionToken?: string,
+): Promise<{ success: boolean; message: string }> {
+  const baseUrl = DEFAULT_ADMIN_URL;
+  const endpoint = `${API_BASE_URL}/drivers/sync.php`;
   const payload = sanitizePayload({
     cedula: profile.cedula,
     fullName: profile.fullName,
@@ -179,6 +251,8 @@ export async function syncDriverProfileToAdmin(profile: DriverProfile): Promise<
     city: profile.city,
     online: profile.isActiveOnline,
     approved: profile.isApproved ?? true,
+    lat: location?.lat,
+    lng: location?.lng,
   });
 
   try {
@@ -186,7 +260,7 @@ export async function syncDriverProfileToAdmin(profile: DriverProfile): Promise<
     const timeoutId = setTimeout(() => controller.abort(), 5000);
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: buildSecureHeaders(),
+      headers: buildSecureHeaders(sessionToken),
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -198,7 +272,6 @@ export async function syncDriverProfileToAdmin(profile: DriverProfile): Promise<
       action: 'Transmisión de Estado del Conductor',
       status: success ? 'success' : 'error',
       details: `Conductor ${profile.fullName} (Placa: ${profile.plateNumber}) ${success ? 'sincronizado con' : 'no pudo sincronizarse con'} ${baseUrl}. Estado: ${profile.isActiveOnline ? 'En Línea' : 'Desconectado'}`,
-      payloadPreview: JSON.stringify(payload),
     });
 
     return {
@@ -214,7 +287,6 @@ export async function syncDriverProfileToAdmin(profile: DriverProfile): Promise<
       action: 'Transmisión de Estado del Conductor',
       status: 'error',
       details: `No se pudo contactar ${baseUrl}: ${message}`,
-      payloadPreview: JSON.stringify(payload),
     });
 
     return { success: false, message: `No se pudo contactar la plataforma administrativa ${baseUrl}` };
@@ -226,12 +298,11 @@ export async function syncDriverProfileToAdmin(profile: DriverProfile): Promise<
  */
 export async function submitRechargeToAdmin(
   transaction: Partial<WalletTransaction>,
-  cedula: string
+  sessionToken: string,
 ): Promise<{ success: boolean; message: string }> {
-  const baseUrl = getEnvVar('VITE_ADMIN_BASE_URL') || DEFAULT_ADMIN_URL;
-  const endpoint = `${baseUrl}/php-api/api/payments/verify.php`;
+  const baseUrl = DEFAULT_ADMIN_URL;
+  const endpoint = `${API_BASE_URL}/payments/verify.php`;
   const payload = sanitizePayload({
-    cedula,
     referenceNumber: transaction.referenceNumber || '',
     method: transaction.method || 'system',
     amountUsd: transaction.amountUsd || 0,
@@ -244,7 +315,7 @@ export async function submitRechargeToAdmin(
     const timeoutId = setTimeout(() => controller.abort(), 5000);
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: buildSecureHeaders(),
+      headers: buildSecureHeaders(sessionToken),
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -256,7 +327,6 @@ export async function submitRechargeToAdmin(
       action: 'Auditoría Central de Recarga',
       status: success ? 'success' : 'error',
       details: `Comprobante ${transaction.referenceNumber || 'N/A'} ($${transaction.amountUsd} USD / ${transaction.amountVes} Bs) ${success ? 'enviado a' : 'rechazado por'} ${baseUrl}.`,
-      payloadPreview: JSON.stringify(payload),
     });
 
     return {
@@ -272,7 +342,6 @@ export async function submitRechargeToAdmin(
       action: 'Auditoría Central de Recarga',
       status: 'error',
       details: `No se pudo contactar ${baseUrl}: ${message}`,
-      payloadPreview: JSON.stringify(payload),
     });
 
     return { success: false, message: `No se pudo contactar la plataforma administrativa ${baseUrl}` };
@@ -283,8 +352,8 @@ export async function submitRechargeToAdmin(
  * Transmits trip earnings and 10% commission ledger entry to https://vhixy.site/
  */
 export async function syncTripLedgerToAdmin(trip: TripService): Promise<{ success: boolean; message: string }> {
-  const baseUrl = getEnvVar('VITE_ADMIN_BASE_URL') || DEFAULT_ADMIN_URL;
-  const endpoint = `${baseUrl}/php-api/api/trips/ledger.php`;
+  const baseUrl = DEFAULT_ADMIN_URL;
+  const endpoint = `${API_BASE_URL}/trips/ledger.php`;
   const payload = sanitizePayload({
     id: trip.id,
     fareUsd: trip.fareUsd,
@@ -311,7 +380,6 @@ export async function syncTripLedgerToAdmin(trip: TripService): Promise<{ succes
       action: 'Registro de Comisión Central 10%',
       status: success ? 'success' : 'error',
       details: `Viaje #${trip.id} ($${trip.fareUsd} USD) ${success ? 'registrado en' : 'no pudo registrarse en'} ${baseUrl}. Comisión 10%: $${trip.commissionFeeUsd} USD.`,
-      payloadPreview: JSON.stringify(payload),
     });
 
     return {
@@ -327,7 +395,6 @@ export async function syncTripLedgerToAdmin(trip: TripService): Promise<{ succes
       action: 'Registro de Comisión Central 10%',
       status: 'error',
       details: `No se pudo contactar ${baseUrl}: ${message}`,
-      payloadPreview: JSON.stringify(payload),
     });
 
     return { success: false, message: `No se pudo contactar la plataforma administrativa ${baseUrl}` };
